@@ -1,0 +1,207 @@
+/**
+ * Bitcoin Drawdown v2 — engine types (USD-only).
+ *
+ * One strategy: ARVA smooth amortization path, with BMRI cycle timing modulation.
+ * Review function: monthly log of recommended vs actual withdrawals, user-correctable.
+ *
+ * Vendored bitcoin-card API at ../services/bitcoin-card/ (MIT, (c) 2026 zartyblartfast).
+ */
+
+import type { BitcoinRiskBand } from '../services/bitcoin-card/types.js'
+
+// ── Strategy configuration (tunable) ──
+
+/** Tunable BMRI → withdrawal multiplier mapping. */
+export interface CycleConfig {
+  /** BMRI liteIndex thresholds → multiplier. Values between points are linearly interpolated.
+   *  e.g. { 0: 0.0, 20: 0.3, 35: 0.7, 50: 1.0, 65: 1.0, 80: 2.0, 90: 3.0 }
+   *  Lower BMRI (oversold) → lower multiplier (defer). Higher BMRI (overbought) → higher multiplier (accelerate). */
+  bmriMultiplierMap: Record<number, number>
+  /** Optional per-band overrides that replace the interpolated BMRI value. */
+  riskBandOverrides?: Partial<Record<BitcoinRiskBand, number>>
+  /** Absolute ceiling: withdrawal multiplier never exceeds this (prevents borrowing too far ahead). */
+  maxMultiplier: number
+  /** Absolute floor: multiplier never goes below this (prevents infinite deferral). */
+  minMultiplier: number
+}
+
+/** Default cycle config — conservative starting point, designed to be tuned. */
+export const DEFAULT_CYCLE_CONFIG: CycleConfig = {
+  bmriMultiplierMap: {
+    0: 0.0,    // extreme oversold → defer everything
+    15: 0.3,   // deep value → take 30%
+    30: 0.7,   // value → take 70%
+    50: 1.0,   // neutral → take baseline (ARVA target)
+    70: 1.2,   // warm → take 120%
+    85: 2.0,   // expensive → take 200%
+    95: 3.0,   // overheated → take 300%
+  },
+  riskBandOverrides: {
+    extreme: 4.0,    // extreme risk → aggressive selling
+    deep_value: 0.0, // deepest value → defer all
+  },
+  maxMultiplier: 4.0,
+  minMultiplier: 0.0,
+}
+
+// ── Cycle signal ──
+
+export type CycleRegime = 'peak' | 'overbought' | 'warm' | 'neutral' | 'value' | 'deep_value' | 'bear_bottom'
+
+export interface CycleSignal {
+  regime: CycleRegime
+  multiplier: number
+  source: string // human-readable, e.g. "BMRI lite=67, risk=elevated → 1.2x"
+}
+
+// ── User input ──
+
+export interface DrawdownInput {
+  /** Current age of the user (e.g., 65). */
+  currentAge: number
+  /** Month and year when drawdown begins, "YYYY-MM" (e.g., "2026-06"). */
+  initiationDate: string
+  /** Planning horizon end age. Withdrawals aim to finish by this age inclusive. */
+  planningAge: number
+  /** Current Bitcoin holding in BTC (user keeps updated). */
+  btcBalance: number
+  /** Percentage of initial BTC to retain by planning age (0-100). 0 = full depletion. */
+  retentionPct: number
+  /** ARVA planning return assumption, percent per year (e.g., 30). */
+  planningReturnPct: number
+}
+
+// ── Phase ──
+
+export type UserPhase = 'pre_drawdown' | 'active_drawdown' | 'past_planning'
+
+export interface PhaseInfo {
+  phase: UserPhase
+  /** Months until drawdown begins (negative if already started). */
+  monthsToInitiation: number
+  /** Months remaining in the drawdown (0 if past planning age). */
+  monthsRemaining: number
+  /** Calendar year-month pair, e.g. {year: 2026, month: 6}. */
+  currentYear: number
+  currentMonth: number
+}
+
+// ── Projection row (monthly) ──
+
+export interface ProjectionRow {
+  year: number
+  month: number // 1-12
+  ageFraction: number // e.g., 65.5
+  btcPrice: number
+  startBtc: number
+  /** ARVA target monthly withdrawal in BTC (the smooth amortization baseline). */
+  arvaTargetBtc: number
+  /** BMRI cycle multiplier this month. */
+  cycleMultiplier: number
+  /** BMRI liteIndex value for this month (if from historical data). */
+  bmriIndex: number
+  /** Recommended BTC withdrawal = arvaTargetBtc * cycleMultiplier, capped at available. */
+  recommendedBtc: number
+  /** Recommended fiat = recommendedBtc * btcPrice. */
+  recommendedFiat: number
+  /** Actual BTC withdrawn (from review log; defaults to recommended if not recorded). */
+  actualBtc: number
+  /** Actual fiat = actualBtc * btcPrice. */
+  actualFiat: number
+  /** BTC deferred this month (positive = lent to future, negative = borrowed from future). */
+  deferredBtc: number
+  endBtc: number
+  cycleRegime: CycleRegime
+  depleted: boolean
+  /** Has this month been reviewed by the user? false = recommendation assumed. */
+  reviewed: boolean
+}
+
+// ── Summary ──
+
+export interface ProjectionSummary {
+  survives: boolean
+  /** Age at depletion, null if survived or on-target (depletion at planningAge is success). */
+  depletionAge: number | null
+  depletionAgeFraction: number | null
+  finalBtcBalance: number
+  retentionBtc: number
+  totalFiatWithdrawn: number
+  totalBtcWithdrawn: number
+  avgMonthlyIncome: number
+  minMonthlyIncome: number
+  maxMonthlyIncome: number
+  monthsFullyDeferred: number
+}
+
+// ── Full result ──
+
+export interface ProjectionResult {
+  rows: ProjectionRow[]
+  summary: ProjectionSummary
+  warnings: string[]
+  phase: PhaseInfo
+}
+
+// ── Review log (persisted) ──
+
+export interface ReviewEntry {
+  year: number
+  month: number
+  recommendedBtc: number
+  recommendedFiat: number
+  actualBtc: number | null // null = recommendation assumed
+  actualFiat: number | null
+  btcPrice: number
+  cycleMultiplier: number
+  cycleRegime: CycleRegime
+}
+
+/** Review log: historical record of recommendations vs actuals. */
+export interface ReviewLog {
+  entries: ReviewEntry[]
+  lastReviewedYear: number
+  lastReviewedMonth: number
+}
+
+// ── Backtest ──
+
+export interface BacktestWindowResult {
+  /** Label for this historical window, e.g., "2015-03" (year start). */
+  startLabel: string
+  /** Start year of the window. */
+  startYear: number
+  /** The BMRI regime label for this window. */
+  regime: CycleRegime
+  /** The projection result over this price path. */
+  result: ProjectionResult
+}
+
+export interface BacktestResult {
+  /** Current BMRI-derived regime. */
+  currentRegime: CycleRegime
+  /** Number of historical windows found matching the regime. */
+  matchingWindows: number
+  /** All windows run. */
+  windows: BacktestWindowResult[]
+  /** Aggregates. */
+  summary: {
+    survivalRate: number
+    avgMonthlyIncome: number
+    minMonthlyIncome: number
+    maxMonthlyIncome: number
+    avgFinalBtc: number
+    depletionAges: number[]
+    monthsFullyDeferredAvg: number
+  }
+  /** The cycle config used for this backtest. */
+  cycleConfig: CycleConfig
+  warnings: string[]
+}
+
+// ── Constants ──
+
+export const SATS_PER_BTC = 100_000_000
+
+/** Months per year for calendar math. */
+export const MONTHS_PER_YEAR = 12

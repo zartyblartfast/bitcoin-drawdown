@@ -1,0 +1,327 @@
+import { useState, useEffect } from 'react'
+import {
+  runBacktest, inferPhase, loadReviewLog, saveReviewLog, upsertEntry,
+  DEFAULT_CYCLE_CONFIG, type DrawdownInput, type BacktestResult, type PhaseInfo,
+  type ReviewLog, type ReviewEntry,
+} from './engine'
+import { getMeanReversionIndex, getPrice } from './services/bitcoin-card'
+import type { MeanReversionIndex } from './services/bitcoin-card/types.js'
+
+const DEFAULT_INPUT: DrawdownInput = {
+  currentAge: 65,
+  initiationDate: '2026-06',
+  planningAge: 92,
+  btcBalance: 4.2,
+  retentionPct: 0,
+  planningReturnPct: 30,
+}
+
+function fmt$(n: number): string {
+  return `$${n.toLocaleString(undefined, { maximumFractionDigits: 0 })}`
+}
+
+function btc(n: number): string {
+  return `${n.toLocaleString(undefined, { minimumFractionDigits: 8, maximumFractionDigits: 8 })} BTC`
+}
+
+export default function App() {
+  const [input, setInput] = useState<DrawdownInput>(DEFAULT_INPUT)
+  const [bmriData, setBmriData] = useState<MeanReversionIndex | null>(null)
+  const [spotPrice, setSpotPrice] = useState<number | null>(null)
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [backtest, setBacktest] = useState<BacktestResult | null>(null)
+  const [reviewLog, setReviewLog] = useState<ReviewLog>(() => loadReviewLog())
+  const [phase, setPhase] = useState<PhaseInfo>(() => inferPhase(input))
+  const [tab, setTab] = useState<'scenario' | 'backtest' | 'review'>('backtest')
+
+  useEffect(() => {
+    setLoading(true)
+    setError(null)
+    Promise.all([
+      getMeanReversionIndex().catch(e => { throw new Error(`BMRI fetch failed: ${String(e)}`) }),
+      getPrice('USD').catch(e => { throw new Error(`Price fetch failed: ${String(e)}`) }),
+    ]).then(([bmri, priceData]) => {
+      setBmriData(bmri)
+      setSpotPrice(priceData.price)
+    }).catch(e => {
+      setError(e instanceof Error ? e.message : 'Fetch failed')
+    }).finally(() => setLoading(false))
+  }, [])
+
+  useEffect(() => {
+    if (!bmriData) return
+    setPhase(inferPhase(input))
+    const result = runBacktest(input, bmriData, DEFAULT_CYCLE_CONFIG, 8)
+    setBacktest(result)
+  }, [input, bmriData])
+
+  const set = <K extends keyof DrawdownInput>(key: K, value: DrawdownInput[K]) =>
+    setInput(prev => ({ ...prev, [key]: value }))
+
+  const handleReview = (entry: ReviewEntry) => {
+    const updated = upsertEntry(reviewLog, entry)
+    setReviewLog(updated)
+    saveReviewLog(updated)
+  }
+
+  return (
+    <div className="min-h-screen p-4 sm:p-6 max-w-6xl mx-auto">
+      <header className="mb-6">
+        <h1 className="text-2xl font-bold text-accent">Bitcoin Drawdown</h1>
+        <p className="text-sm text-muted mt-1">
+          Model Bitcoin-backed retirement income using historical cycle data.
+          For modelling and education only — not financial, investment, tax, or retirement advice.
+        </p>
+      </header>
+
+      <div className="mb-4 flex flex-wrap gap-4 text-xs">
+        {loading && <span className="text-accent-soft">Loading BMRI data...</span>}
+        {error && <span className="text-danger">{error}</span>}
+        {spotPrice && <span className="text-success">BTC: {fmt$(spotPrice)}</span>}
+        {bmriData && (
+          <span className="text-muted">
+            BMRI: {Math.round(bmriData.latest.liteIndex)} | {backtest?.currentRegime?.replace('_', ' ') ?? 'unknown'}
+          </span>
+        )}
+        <span className="text-muted">Phase: {phase.phase.replace('_', ' ')}</span>
+      </div>
+
+      <section className="mb-6 bg-card-soft rounded-lg border border-border p-4">
+        <h2 className="text-sm font-semibold text-slate-200 mb-3">Scenario</h2>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+          <NumField label="Current age" value={input.currentAge} onChange={v => set('currentAge', v)} />
+          <TextField label="Initiation (YYYY-MM)" value={input.initiationDate} onChange={v => set('initiationDate', v)} />
+          <NumField label="Planning age" value={input.planningAge} onChange={v => set('planningAge', v)} />
+          <NumField label="BTC balance" value={input.btcBalance} onChange={v => set('btcBalance', v)} />
+          <NumField label="Retention %" value={input.retentionPct} onChange={v => set('retentionPct', v)} />
+          <NumField label="Planning return %" value={input.planningReturnPct} onChange={v => set('planningReturnPct', v)} />
+        </div>
+      </section>
+
+      <section className="mb-6">
+        <div className="flex gap-1 mb-4 border-b border-border">
+          {(['backtest', 'scenario', 'review'] as const).map(t => (
+            <button key={t} onClick={() => setTab(t)}
+              className={`px-3 py-2 text-sm capitalize border-b-2 transition-colors ${
+                tab === t ? 'border-accent text-accent' : 'border-transparent text-muted hover:text-slate-200'
+              }`}>
+              {t === 'scenario' ? 'First Window' : t}
+            </button>
+          ))}
+        </div>
+
+        {tab === 'backtest' && backtest && <BacktestView result={backtest} />}
+        {tab === 'scenario' && backtest && backtest.windows.length > 0 && (
+          <WindowDetail window={backtest.windows[0]!} />
+        )}
+        {tab === 'review' && (
+          <ReviewView log={reviewLog} onUpdate={handleReview} phase={phase} />
+        )}
+      </section>
+
+      <footer className="mt-8 text-xs text-muted border-t border-border pt-4">
+        For modelling and education only. Not financial, investment, tax, or retirement advice.
+        No custody, no trading, no wallet access. BMRI from Checkonchain (public chart scrape).
+      </footer>
+    </div>
+  )
+}
+
+function NumField({ label, value, onChange }: { label: string; value: number; onChange: (v: number) => void }) {
+  return (
+    <label className="flex flex-col gap-1">
+      <span className="text-xs text-muted">{label}</span>
+      <input type="number" value={value} onChange={e => onChange(Number(e.target.value))}
+        className="bg-card border border-border rounded px-2 py-1 text-sm tabular-nums focus:outline-none focus:border-accent" />
+    </label>
+  )
+}
+
+function TextField({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
+  return (
+    <label className="flex flex-col gap-1">
+      <span className="text-xs text-muted">{label}</span>
+      <input type="text" value={value} onChange={e => onChange(e.target.value)}
+        className="bg-card border border-border rounded px-2 py-1 text-sm tabular-nums focus:outline-none focus:border-accent" />
+    </label>
+  )
+}
+
+function BacktestView({ result }: { result: BacktestResult }) {
+  const s = result.summary
+  return (
+    <div className="space-y-6">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <Card label="Survival rate" value={`${(s.survivalRate * 100).toFixed(0)}%`}
+          tone={s.survivalRate >= 0.5 ? 'success' : 'danger'} />
+        <Card label="Avg monthly" value={fmt$(s.avgMonthlyIncome)} />
+        <Card label="Min monthly" value={fmt$(s.minMonthlyIncome)} />
+        <Card label="Max monthly" value={fmt$(s.maxMonthlyIncome)} />
+        <Card label="Avg final BTC" value={btc(s.avgFinalBtc)} />
+        <Card label="Windows" value={String(result.matchingWindows)} />
+      </div>
+
+      {result.warnings.length > 0 && (
+        <div className="text-xs text-accent-soft bg-card-soft rounded p-2 border border-border">
+          {result.warnings.map((w, i) => <div key={i}>⚠ {w}</div>)}
+        </div>
+      )}
+
+      {s.depletionAges.length > 0 && (
+        <div>
+          <h3 className="text-sm font-semibold text-slate-200 mb-1">Depletion ages (across windows)</h3>
+          <p className="text-xs text-muted tabular-nums">{s.depletionAges.join(', ')}</p>
+        </div>
+      )}
+
+      <div className="overflow-x-auto">
+        <table className="w-full text-xs tabular-nums">
+          <thead className="text-left text-muted border-b border-border">
+            <tr>
+              <th className="py-1 pr-2">Start</th>
+              <th className="py-1 pr-2">Survived</th>
+              <th className="py-1 pr-2">Depletion</th>
+              <th className="py-1 pr-2">Avg/mo</th>
+              <th className="py-1 pr-2">Min</th>
+              <th className="py-1 pr-2">Max</th>
+              <th className="py-1 pr-2">Final</th>
+            </tr>
+          </thead>
+          <tbody>
+            {result.windows.map((w, i) => (
+              <tr key={i} className="border-b border-border">
+                <td className="py-1 pr-2">{w.startLabel}</td>
+                <td className={w.result.summary.survives ? 'text-success' : 'text-danger'}>
+                  {w.result.summary.survives ? 'Yes' : 'No'}
+                </td>
+                <td className="py-1 pr-2">{w.result.summary.depletionAgeFraction?.toFixed(1) ?? '—'}</td>
+                <td className="py-1 pr-2">{fmt$(w.result.summary.avgMonthlyIncome)}</td>
+                <td className="py-1 pr-2">{fmt$(w.result.summary.minMonthlyIncome)}</td>
+                <td className="py-1 pr-2">{fmt$(w.result.summary.maxMonthlyIncome)}</td>
+                <td className="py-1 pr-2">{btc(w.result.summary.finalBtcBalance)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  )
+}
+
+function WindowDetail({ window: w }: { window: import('./engine').BacktestWindowResult }) {
+  const rows = w.result.rows.slice(0, 50)
+  return (
+    <div className="space-y-4">
+      <h3 className="text-sm font-semibold text-slate-200">First window: {w.startLabel}</h3>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 text-xs">
+        <Card label="Survives" value={w.result.summary.survives ? 'Yes' : 'No'} tone={w.result.summary.survives ? 'success' : 'danger'} />
+        <Card label="Depletion" value={w.result.summary.depletionAgeFraction?.toFixed(1) ?? '—'} />
+        <Card label="Avg/mo" value={fmt$(w.result.summary.avgMonthlyIncome)} />
+        <Card label="Final BTC" value={btc(w.result.summary.finalBtcBalance)} />
+      </div>
+      <div className="overflow-x-auto max-h-96 overflow-y-auto">
+        <table className="w-full text-xs tabular-nums">
+          <thead className="text-left text-muted border-b border-border sticky top-0 bg-card-soft">
+            <tr>
+              <th className="py-1 pr-2">Date</th>
+              <th className="py-1 pr-2">Age</th>
+              <th className="py-1 pr-2">Price</th>
+              <th className="py-1 pr-2">ARVA</th>
+              <th className="py-1 pr-2">Mult</th>
+              <th className="py-1 pr-2">Rec BTC</th>
+              <th className="py-1 pr-2">Rec $</th>
+              <th className="py-1 pr-2">End BTC</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r, i) => (
+              <tr key={i} className={`border-b border-border ${r.depleted ? 'text-danger' : ''}`}>
+                <td className="py-1 pr-2">{r.year}-{String(r.month).padStart(2, '0')}</td>
+                <td className="py-1 pr-2">{r.ageFraction.toFixed(1)}</td>
+                <td className="py-1 pr-2">{fmt$(r.btcPrice)}</td>
+                <td className="py-1 pr-2">{r.arvaTargetBtc.toFixed(8)}</td>
+                <td className="py-1 pr-2">{r.cycleMultiplier.toFixed(2)}x</td>
+                <td className="py-1 pr-2">{r.recommendedBtc.toFixed(8)}</td>
+                <td className="py-1 pr-2">{fmt$(r.recommendedFiat)}</td>
+                <td className="py-1 pr-2">{r.endBtc.toFixed(8)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  )
+}
+
+function ReviewView({ log, onUpdate, phase }: { log: ReviewLog; onUpdate: (e: ReviewEntry) => void; phase: PhaseInfo }) {
+  return (
+    <div className="space-y-4">
+      <h3 className="text-sm font-semibold text-slate-200">Review Log</h3>
+      {phase.phase === 'active_drawdown' && (
+        <div className="text-xs text-accent-soft bg-card-soft rounded p-3 border border-border">
+          <p>You are in the active drawdown phase.</p>
+          <p>Monthly recommendations appear here. During drawdown, record actual withdrawals to keep the projection accurate. You can come back and correct past months.</p>
+          <p className="mt-2">To add an entry (demo): click below.</p>
+          <button onClick={() => {
+            const now = new Date()
+            onUpdate({
+              year: now.getFullYear(),
+              month: now.getMonth() + 1,
+              recommendedBtc: 0.01,
+              recommendedFiat: 0,
+              actualBtc: 0.01,
+              actualFiat: 0,
+              btcPrice: 60000,
+              cycleMultiplier: 1.0,
+              cycleRegime: 'neutral',
+            })
+          }} className="px-2 py-1 text-xs rounded border border-border hover:border-accent mt-1">
+            Record this month
+          </button>
+        </div>
+      )}
+      {log.entries.length === 0 ? (
+        <p className="text-xs text-muted">No entries recorded yet.</p>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full text-xs tabular-nums">
+            <thead className="text-left text-muted border-b border-border">
+              <tr>
+                <th className="py-1 pr-2">Date</th>
+                <th className="py-1 pr-2">Rec BTC</th>
+                <th className="py-1 pr-2">Actual BTC</th>
+                <th className="py-1 pr-2">Rec $</th>
+                <th className="py-1 pr-2">Actual $</th>
+                <th className="py-1 pr-2">Mult</th>
+              </tr>
+            </thead>
+            <tbody>
+              {log.entries.map((e, i) => (
+                <tr key={i} className="border-b border-border">
+                  <td className="py-1 pr-2">{e.year}-{String(e.month).padStart(2, '0')}</td>
+                  <td className="py-1 pr-2">{e.recommendedBtc.toFixed(8)}</td>
+                  <td className="py-1 pr-2">{e.actualBtc?.toFixed(8) ?? '—'}</td>
+                  <td className="py-1 pr-2">{fmt$(e.recommendedFiat)}</td>
+                  <td className="py-1 pr-2">{e.actualFiat !== null ? fmt$(e.actualFiat) : '—'}</td>
+                  <td className="py-1 pr-2">{e.cycleMultiplier.toFixed(2)}x</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function Card({ label, value, tone }: { label: string; value: string; tone?: 'success' | 'danger' }) {
+  return (
+    <div className="bg-card-soft rounded-lg border border-border p-3">
+      <div className="text-xs text-muted">{label}</div>
+      <div className={`text-sm font-semibold mt-1 tabular-nums ${tone === 'success' ? 'text-success' : tone === 'danger' ? 'text-danger' : 'text-slate-100'}`}>
+        {value}
+      </div>
+    </div>
+  )
+}

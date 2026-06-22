@@ -1,0 +1,43 @@
+MIT License
+
+Copyright (c) 2026 Bitcoin Drawdown contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+---
+
+Attribution and conceptual lineage:
+
+* The ARVA (Annually Recalculated Virtual Annuity) and ARVA + guardrails formulas are
+  conceptually adapted from RetirementIncomePlannerV3 (github.com/zartyblartfast/RetirementIncomePlannerV3).
+  Math is not copyrightable; the original TypeScript source has no LICENSE file and is
+  not vendored here. The formulas are re-implemented in fresh code. ARVA is the concept of
+  Waring & Siegel. The symmetric year-on-year clamp pattern is in the style of Vanguard
+  Dynamic Spending.
+
+* The dark Bitcoin-orange theme, pill-button selectors, range-slider inputs, dual BTC/sats
+  display, and "not financial advice" disclaimer idiom are re-implemented in fresh code from
+  SteadyStack (github.com/zartyblartfast/SteadyStack) patterns. SteadyStack has no LICENSE
+  file; no literal source is vendored here. UI idioms and design language are not
+  copyrightable.
+
+* Live and historical Bitcoin price data is sourced via the @bitcoin-card/data library
+  (github.com/zartyblartfast/bitcoin-card, MIT licensed) where available, and directly from
+  the Coin Metrics Community API otherwise. Data carries its own terms; see
+  https://docs.coinmetrics.io/info/community-api.htm.
