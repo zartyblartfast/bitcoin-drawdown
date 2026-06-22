@@ -149,3 +149,29 @@ not the current committed defaults.
 - Long single pauses in the synthetic path (up to ~33 months) are a backtest-data
   artifact and accepted as such — they reflect the thesis (low BMRI → reduce/stop),
   and a ~3-year continuous bear is very unlikely in reality.
+
+## 8. Modeling assumptions (time grid & price sampling)
+
+The engine is **fully discrete on a whole-month grid**. There is no sub-month or
+day-level modeling anywhere in the pipeline.
+
+- **One step = one calendar month.** `simulator.ts` loops `for i in 0..totalMonths`
+  and advances `month++ / year++`. `totalMonths` is integer month arithmetic
+  (`(y2−y1)*12 + (m2−m1)`) — there is no day component.
+- **Day-of-month is ignored.** Initiation dates are `YYYY-MM`; `2026-06-03` and
+  `2026-06-28` are identical to the engine. Fine for a planning tool, but it is not
+  date-accurate to the day, and there is no leap-year / day-count handling (a 27-year
+  plan is exactly 324 months).
+- **One withdrawal per month, at one price.** Each month uses a single scalar BTC
+  price. The harness resamples daily history to **month-end** (last observation in the
+  calendar month wins); intra-month price paths are discarded. This means mid-month
+  spikes/crashes you might actually transact on are invisible to the backtest — a
+  deliberate, conservative simplification, not a bug.
+- **The discount rate is compounded per month**, not divided: monthly rate =
+  `(1 + planningDiscountPct)^(1/12) − 1`, applied once per whole-month step via PMT
+  with an integer remaining-months count. The BMRI multiplier is likewise one value
+  per `YYYY-MM`.
+- **Fractions that appear are quantities or display, never time.** `ageFraction`
+  (`age + months/12`) is cosmetic/reporting only and never drives the loop; BTC rounds
+  to sats (8 dp) and USD amounts are continuous. None of these represent a partial
+  month of simulation.
