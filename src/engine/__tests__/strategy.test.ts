@@ -26,7 +26,7 @@ describe('arvaMonthlyRate', () => {
   it('converts 30% annual to monthly', () => {
     const input: DrawdownInput = {
       currentAge: 65, initiationDate: '2026-06', planningAge: 92,
-      btcBalance: 5, retentionPct: 0, planningReturnPct: 30,
+      btcBalance: 5, retentionPct: 0, planningDiscountPct: 30,
     }
     const r = arvaMonthlyRate(input)
     // (1 + 0.30)^(1/12) - 1 ≈ 0.0221 (2.21%)
@@ -36,7 +36,7 @@ describe('arvaMonthlyRate', () => {
   it('converts 0% annual to 0 monthly', () => {
     const input: DrawdownInput = {
       currentAge: 65, initiationDate: '2026-06', planningAge: 92,
-      btcBalance: 5, retentionPct: 0, planningReturnPct: 0,
+      btcBalance: 5, retentionPct: 0, planningDiscountPct: 0,
     }
     expect(arvaMonthlyRate(input)).toBe(0)
   })

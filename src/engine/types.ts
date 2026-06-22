@@ -67,8 +67,18 @@ export interface DrawdownInput {
   btcBalance: number
   /** Percentage of initial BTC to retain by planning age (0-100). 0 = full depletion. */
   retentionPct: number
-  /** ARVA planning return assumption, percent per year (e.g., 30). */
-  planningReturnPct: number
+  /**
+   * Planning discount rate, percent per year (e.g., 5).
+   *
+   * NOT a Bitcoin price forecast. This is the assumed return on the UNSPENT
+   * remainder used by the ARVA amortization (the discount rate `r` in the PMT
+   * annuity formula). It controls budgeting conservatism — how much of the
+   * stack you may spend early vs. hold back — and therefore the SHAPE of the
+   * income curve. The actual price path enters the model independently, every
+   * month, via the live BTC price. Set LOW (~5%) for a safe thin-start/fat-end
+   * income shape. See docs/STRATEGY.md §5.
+   */
+  planningDiscountPct: number
 }
 
 // ── Phase ──

@@ -20,7 +20,7 @@ bears for future growth.
 **Layer 1 — ARVA (Amortized Real Value Annuity).**
 Each month, compute the "fair" withdrawal that evenly depletes the *spendable* BTC
 (`balance − retention floor`) by the planning age, using a finance PMT at the user's
-`planningReturnPct` discount rate, divided by current BTC price. Recalculated every
+`planningDiscountPct` discount rate, divided by current BTC price. Recalculated every
 month, so it self-corrects to the actual remaining balance and price.
 
 `ARVA_btc = PMT(spendableFiat, monthlyRate, remainingMonths) / btcPrice`
@@ -39,7 +39,7 @@ Both layers are pure, deterministic functions (`strategy.ts`, `simulator.ts`).
 | Dial | Controls | Guidance |
 |------|----------|----------|
 | `retentionPct` | Legacy vs income. Hard floor on BTC you never spend. | Doubles as a survival backstop (see §4). Higher = more legacy, less income. |
-| `planningReturnPct` | **Income SHAPE / conservatism. The master dial.** | Set LOW (≈5%). See §5 — this is the single most important parameter. |
+| `planningDiscountPct` | **Income SHAPE / conservatism. The master dial.** | Set LOW (≈5%). See §5 — this is the single most important parameter. |
 | `bmriMultiplierMap` (CycleConfig) | Cycle aggressiveness. | Default to the ASYMMETRIC curve (§6). |
 
 ## 4. "Survives" is a near-tautology — do not use it as the headline metric
@@ -61,7 +61,21 @@ planning age of 92 — which is the amortization working correctly, not a failur
 - Pause profile: count of paused months + longest consecutive run.
 - Legacy delivered: `finalBTC` vs retention target.
 
-## 5. The master rule: income shape = (actual CAGR − planningReturnPct)
+## 5. The master rule: income shape = (actual CAGR − planningDiscountPct)
+
+> **What `planningDiscountPct` is NOT: it is not a Bitcoin price forecast.**
+> It is the *discount rate* in the ARVA annuity (PMT) — the assumed annual return on
+> the portion of the stack you have **not yet spent**. It controls budgeting
+> conservatism only: how much of the stack ARVA lets you spend early versus hold back.
+> The backtest's actual price path is a completely independent input — ARVA re-reads
+> the live BTC price every month and re-amortizes, so real growth enters the model on
+> its own, regardless of this dial. Setting it to 5% does **not** mean "I expect BTC to
+> grow 5%/yr"; it means "for budgeting, assume my unspent coins barely grow, so I don't
+> over-spend early." Because BTC almost always beats that assumption historically, the
+> unclaimed upside surfaces as a *rising income tail* instead of as reckless early
+> withdrawals. A low value is therefore the safe, conservative choice — not a bearish
+> price call. (Field was previously named `planningReturnPct`, which misleadingly read
+> as a return forecast; renamed to `planningDiscountPct` for exactly this reason.)
 
 ARVA spends roughly `spendableBTC / N` in **coin terms** each month, so coin
 withdrawals shrink as the stack depletes. Whether USD income rises or falls depends
@@ -69,9 +83,9 @@ entirely on how fast price climbs relative to the planning-return assumption:
 
 | Relationship | USD income trajectory | When it happens |
 |--------------|----------------------|-----------------|
-| actual CAGR **>** planningReturn | **RISES** over time (thin start → fat end) | BTC's likely reality |
-| actual CAGR **=** planningReturn | LEVEL | knife-edge |
-| actual CAGR **<** planningReturn | DECLINES (fat start → thin tail) | only in a stagnant-BTC scenario, or if planningReturn is set too high |
+| actual CAGR **>** planningDiscount | **RISES** over time (thin start → fat end) | BTC's likely reality |
+| actual CAGR **=** planningDiscount | LEVEL | knife-edge |
+| actual CAGR **<** planningDiscount | DECLINES (fat start → thin tail) | only in a stagnant-BTC scenario, or if planningDiscount is set too high |
 
 Verified income trajectories (1.0 BTC, 10% retention, 27y, smooth path):
 
@@ -98,10 +112,10 @@ fwd 30% CAGR / planRet 15 $1,683 ... $22,162 →  $1,355     rise then collapse
 (Within-row wobble is the BMRI ASYMMETRIC modulation pausing through bears and
 harvesting tops — working as designed, dampened in coin terms.)
 
-**Conclusion:** a LOW `planningReturnPct` (≈5%) is both the *safe* choice and the one
+**Conclusion:** a LOW `planningDiscountPct` (≈5%) is both the *safe* choice and the one
 that delivers the intuitive **thin-start / fat-end** income shape for a strongly
 appreciating asset like Bitcoin. It declines to pre-spend growth that hasn't happened,
-leaving more stack to ride the price up. A HIGH `planningReturnPct` (15%) front-loads
+leaving more stack to ride the price up. A HIGH `planningDiscountPct` (15%) front-loads
 income and produces a **rise-then-collapse tail** whenever realized BTC growth dips
 below the assumption late in the horizon — the primary failure mode to warn users about.
 
@@ -118,8 +132,8 @@ minMultiplier: 0.0, maxMultiplier: 2.0
 - Best coin-income smoothness in the 8-year backtest: cvBTC ~52% (vs 72% default,
   84% aggressive), at the cost of ~3-month bottom pauses.
 
-**`planningReturnPct` default: 5% (conservative).**
-NOTE: the engine currently ships `planningReturnPct` examples at 15–30% and
+**`planningDiscountPct` default: 5% (conservative).**
+NOTE: the engine currently ships `planningDiscountPct` examples at 15–30% and
 `DEFAULT_CYCLE_CONFIG` is the non-asymmetric curve. Changing these in-code is a
 separate, explicitly-confirmed step — this document records the *recommended* design,
 not the current committed defaults.

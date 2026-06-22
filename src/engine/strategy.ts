@@ -132,9 +132,9 @@ export function computeMonthlyWithdrawal(params: WithdrawalParams): WithdrawalRe
 }
 
 /**
- * Convenience: build the ARVA monthly rate from the user's planning return.
+ * Convenience: build the ARVA monthly rate from the user's planning discount rate.
  */
 export function arvaMonthlyRate(input: DrawdownInput): number {
-  const annualRate = input.planningReturnPct / 100
+  const annualRate = input.planningDiscountPct / 100
   return annualToMonthly(annualRate)
 }

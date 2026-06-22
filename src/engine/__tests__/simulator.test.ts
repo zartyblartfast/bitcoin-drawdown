@@ -8,7 +8,7 @@ const baseInput: DrawdownInput = {
   planningAge: 92,
   btcBalance: 5,
   retentionPct: 0,
-  planningReturnPct: 0,
+  planningDiscountPct: 0,
 }
 
 function neutralSignal(): CycleSignal {

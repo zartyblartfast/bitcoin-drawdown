@@ -13,7 +13,7 @@ const DEFAULT_INPUT: DrawdownInput = {
   planningAge: 92,
   btcBalance: 4.2,
   retentionPct: 0,
-  planningReturnPct: 30,
+  planningDiscountPct: 30,
 }
 
 function fmt$(n: number): string {
@@ -95,7 +95,7 @@ export default function App() {
           <NumField label="Planning age" value={input.planningAge} onChange={v => set('planningAge', v)} />
           <NumField label="BTC balance" value={input.btcBalance} onChange={v => set('btcBalance', v)} />
           <NumField label="Retention %" value={input.retentionPct} onChange={v => set('retentionPct', v)} />
-          <NumField label="Planning return %" value={input.planningReturnPct} onChange={v => set('planningReturnPct', v)} />
+          <NumField label="Planning discount rate %" value={input.planningDiscountPct} onChange={v => set('planningDiscountPct', v)} />
         </div>
       </section>
 
