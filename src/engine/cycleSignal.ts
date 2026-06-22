@@ -5,7 +5,7 @@
  */
 
 import type { BitcoinRiskBand, MeanReversionHistoryPoint } from '../services/bitcoin-card/types.js'
-import { riskBandFromMvrvZScore } from '../services/bitcoin-card/risk.js'
+import { riskBandFromMvrvZScore } from '../services/bitcoin-card/riskBands.js'
 import type { CycleConfig, CycleRegime, CycleSignal } from './types.js'
 import { DEFAULT_CYCLE_CONFIG } from './types.js'
 

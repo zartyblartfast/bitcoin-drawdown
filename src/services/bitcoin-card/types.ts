@@ -21,7 +21,7 @@ export interface PriceData {
   fetchedAt: string
 }
 
-export type MeanReversionSourceQuality = 'public-chart-scrape' | 'lite-fallback'
+export type MeanReversionSourceQuality = 'public-chart-scrape' | 'lite-fallback' | 'api'
 
 export interface MeanReversionHistoryPoint {
   date: string
