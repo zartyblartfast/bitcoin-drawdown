@@ -1,0 +1,137 @@
+# BMRI Drawdown Strategy — Canonical Design
+
+> Status: design baseline established via backtest harness (`src/engine/harness.ts`).
+> For modelling/education only. Not financial advice.
+>
+> Run the harness:  `npx vite-node src/engine/harness.ts`
+> (The `node --experimental-strip-types` line in the harness header is WRONG — it
+> cannot resolve the repo's `.js` import specifiers. Use `vite-node`, which ships
+> with the already-installed `vitest`.)
+
+## 1. The strategy in one sentence
+
+Amortize a fixed Bitcoin stack into monthly income over a planning horizon (ARVA),
+then shift the *timing* of those withdrawals with the Bitcoin cycle (BMRI): harvest
+more near cycle tops, reduce or pause near cycle bottoms — preserving coins through
+bears for future growth.
+
+## 2. Two-layer model
+
+**Layer 1 — ARVA (Amortized Real Value Annuity).**
+Each month, compute the "fair" withdrawal that evenly depletes the *spendable* BTC
+(`balance − retention floor`) by the planning age, using a finance PMT at the user's
+`planningReturnPct` discount rate, divided by current BTC price. Recalculated every
+month, so it self-corrects to the actual remaining balance and price.
+
+`ARVA_btc = PMT(spendableFiat, monthlyRate, remainingMonths) / btcPrice`
+where `spendableFiat = (startBtc − retentionTargetBtc) × btcPrice`.
+
+**Layer 2 — BMRI cycle multiplier.**
+Scale the monthly ARVA target by a BMRI-keyed multiplier (the `bmriMultiplierMap`
+curve). Unspent/overspent amounts go into a **deferred pool** that is re-amortized
+across the remaining months, so timing shifts borrow from / lend to the future
+without changing the long-run total.
+
+Both layers are pure, deterministic functions (`strategy.ts`, `simulator.ts`).
+
+## 3. The three user dials
+
+| Dial | Controls | Guidance |
+|------|----------|----------|
+| `retentionPct` | Legacy vs income. Hard floor on BTC you never spend. | Doubles as a survival backstop (see §4). Higher = more legacy, less income. |
+| `planningReturnPct` | **Income SHAPE / conservatism. The master dial.** | Set LOW (≈5%). See §5 — this is the single most important parameter. |
+| `bmriMultiplierMap` (CycleConfig) | Cycle aggressiveness. | Default to the ASYMMETRIC curve (§6). |
+
+## 4. "Survives" is a near-tautology — do not use it as the headline metric
+
+With any `retentionPct > 0`, the retention floor is a hard asymptote: every withdrawal
+is capped to leave the floor intact (`strategy.ts` line ~104, `simulator.ts` line ~140),
+and depletion only fires when `endBtc ≤ 0`. The balance therefore approaches the floor
+but can never cross it, so **`survives` is essentially always YES**. Verified: every
+floored run ends at exactly `finalBTC = retentionPct%`.
+
+With `retentionPct = 0` (no floor), ARVA depletes *on target* — e.g. age 91 against a
+planning age of 92 — which is the amortization working correctly, not a failure.
+
+**Report these instead of `survives`:**
+- Income adequacy: average + minimum monthly income, and the income *trajectory*.
+- Income smoothness: **cvBTC** (coin-denominated CV) — strips out the USD price trend,
+  so it measures how steady the *algorithm* makes withdrawals. cvUSD is kept for
+  reference but conflates algorithm swings with the price trend.
+- Pause profile: count of paused months + longest consecutive run.
+- Legacy delivered: `finalBTC` vs retention target.
+
+## 5. The master rule: income shape = (actual CAGR − planningReturnPct)
+
+ARVA spends roughly `spendableBTC / N` in **coin terms** each month, so coin
+withdrawals shrink as the stack depletes. Whether USD income rises or falls depends
+entirely on how fast price climbs relative to the planning-return assumption:
+
+| Relationship | USD income trajectory | When it happens |
+|--------------|----------------------|-----------------|
+| actual CAGR **>** planningReturn | **RISES** over time (thin start → fat end) | BTC's likely reality |
+| actual CAGR **=** planningReturn | LEVEL | knife-edge |
+| actual CAGR **<** planningReturn | DECLINES (fat start → thin tail) | only in a stagnant-BTC scenario, or if planningReturn is set too high |
+
+Verified income trajectories (1.0 BTC, 10% retention, 27y, smooth path):
+
+```
+                       y0-3    →  y24-27
+plan=15%, CAGR=30%     $540    →  $13,077    rises ~24x
+plan=5%,  CAGR=30%     $250    →  $72,910    rises ~290x
+plan=0%,  CAGR=30%     $139    →  $151,759   rises ~1000x
+plan=15%, CAGR=5%      $473    →  $50         fat→thin (tail collapse)
+plan=15%, CAGR=0%      $442    →  $15         fat→thin (tail collapse)
+```
+
+Under the REAL stitched path (real cycle shapes + real BMRI + ASYMMETRIC curve),
+income by 3-year bucket:
+
+```
+                          y0     ...           y24
+fwd 10% CAGR / planRet 5  $648   ...           $7,913      thin→fat ✓
+fwd 20% CAGR / planRet 5  $760   ...           $70,503     thin→fat ✓✓
+fwd 10% CAGR / planRet 15 $1,247 ... $549   →  $24         rise then COLLAPSE
+fwd 30% CAGR / planRet 15 $1,683 ... $22,162 →  $1,355     rise then collapse
+```
+
+(Within-row wobble is the BMRI ASYMMETRIC modulation pausing through bears and
+harvesting tops — working as designed, dampened in coin terms.)
+
+**Conclusion:** a LOW `planningReturnPct` (≈5%) is both the *safe* choice and the one
+that delivers the intuitive **thin-start / fat-end** income shape for a strongly
+appreciating asset like Bitcoin. It declines to pre-spend growth that hasn't happened,
+leaving more stack to ride the price up. A HIGH `planningReturnPct` (15%) front-loads
+income and produces a **rise-then-collapse tail** whenever realized BTC growth dips
+below the assumption late in the horizon — the primary failure mode to warn users about.
+
+## 6. Recommended defaults
+
+**ASYMMETRIC "play-safe-at-the-bottom" curve** (the user's stated preference):
+```
+bmriMultiplierMap: { 0:0.0, 10:0.0, 20:0.4, 35:0.8, 50:1.0, 70:1.2, 85:1.5, 95:1.8 }
+minMultiplier: 0.0, maxMultiplier: 2.0
+```
+- Hard pause below BMRI ~20 (preserve coins through bears; rely on other income).
+- Gentle, non-explosive slope at the top (don't over-harvest spikes; ARVA already
+  spreads gains across the remaining horizon).
+- Best coin-income smoothness in the 8-year backtest: cvBTC ~52% (vs 72% default,
+  84% aggressive), at the cost of ~3-month bottom pauses.
+
+**`planningReturnPct` default: 5% (conservative).**
+NOTE: the engine currently ships `planningReturnPct` examples at 15–30% and
+`DEFAULT_CYCLE_CONFIG` is the non-asymmetric curve. Changing these in-code is a
+separate, explicitly-confirmed step — this document records the *recommended* design,
+not the current committed defaults.
+
+## 7. Backtest scope & honesty notes
+
+- ~12 years of daily history (2014-06 .. 2026-06, 145 month-end points).
+- Real-history backtests use an 8-year horizon (fits the data, spans a full cycle).
+- The long 27-year (65→92) horizon uses **synthetic cycle-stitching**: real cycle
+  *shapes* + real BMRI re-laid on an explicit, user-tunable forward CAGR (0–30%),
+  decorrelated across wraps with a stride-17 phase shift. The historical fitted CAGR
+  (~46%/yr) is explicitly treated as unrepeatable and excluded from the forward band.
+- Long single pauses in the synthetic path (up to ~33 months) are a backtest-data
+  artifact and accepted as such — they reflect the thesis (low BMRI → reduce/stop),
+  and a ~3-year continuous bear is very unlikely in reality.
