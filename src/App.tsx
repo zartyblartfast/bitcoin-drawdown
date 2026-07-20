@@ -356,7 +356,8 @@ function WindowsView({ backtest, planningAge, initiationDate }: {
                 <th className="py-1 pr-2">ARVA</th>
                 <th className="py-1 pr-2">Mult</th>
                 <th className="py-1 pr-2">Rec BTC</th>
-                <th className="py-1 pr-2">Rec $</th>
+                <th className="py-1 pr-2">Rec $ (path price)</th>
+                <th className="py-1 pr-2">Rec $ @ current</th>
                 <th className="py-1 pr-2">End BTC</th>
               </tr>
             </thead>
@@ -370,13 +371,18 @@ function WindowsView({ backtest, planningAge, initiationDate }: {
                   <td className="py-1 pr-2">{r.cycleMultiplier.toFixed(2)}x</td>
                   <td className="py-1 pr-2">{r.recommendedBtc.toFixed(8)}</td>
                   <td className="py-1 pr-2">{fmt$(r.recommendedFiat)}</td>
+                  <td className="py-1 pr-2">{fmt$(r.actualBtc * currentPrice)}</td>
                   <td className="py-1 pr-2">{r.endBtc.toFixed(8)}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
-        <p className="text-xs text-muted mt-1">{w.result.rows.length} months shown (full horizon to planning age).</p>
+        <p className="text-xs text-muted mt-1">
+          {w.result.rows.length} months shown (full horizon to planning age). Rec $ (path price) values the
+          withdrawal at that month's simulated BTC price (which grows in the tail); Rec $ @ current values it
+          at today's spot — the same basis as the income chart above, comparable across years.
+        </p>
       </div>
     </div>
   )
