@@ -301,6 +301,9 @@ function WindowsView({ backtest, planningAge, initiationDate }: {
   const balanceFan = buildFanSeries(backtest.windows, row => row.endBtc)
   const currentPrice = w.result.rows[0]?.btcPrice ?? 0
   const incomeFan = buildFanSeries(backtest.windows, row => row.actualBtc * currentPrice)
+  // Nominal (path-price) income: each window's withdrawal valued at THAT month's
+  // simulated price. Grows into the tail — log scale required.
+  const incomePathFan = buildFanSeries(backtest.windows, row => Math.max(row.actualFiat, 1))
   const fullCount = backtest.windows.length
   const shortAt = balanceFan.findIndex(p => p.count < fullCount)
 
@@ -326,6 +329,15 @@ function WindowsView({ backtest, planningAge, initiationDate }: {
         format={v => fmt$(v)}
         unit="$"
         initiationDate={initiationDate}
+      />
+      <FanChart
+        title="Monthly income @ path price (nominal)"
+        subtitle="Each month's withdrawal valued at that month's simulated BTC price — includes assumed BTC price growth; log scale"
+        data={incomePathFan}
+        format={v => fmt$(v)}
+        unit="$"
+        initiationDate={initiationDate}
+        logScale
       />
 
       <div>
@@ -395,26 +407,37 @@ interface FanChartProps {
   format: (v: number) => string
   unit: string
   initiationDate: string
+  /** Log-scale rendering for nominal series spanning orders of magnitude.
+   *  Implemented by pre-transforming values to log10 (recharts can't stack
+   *  bands on a log axis); tick labels are mapped back to $. */
+  logScale?: boolean
 }
 
-function FanChart({ title, subtitle, data, format, unit, initiationDate }: FanChartProps) {
+function FanChart({ title, subtitle, data, format, unit, initiationDate, logScale }: FanChartProps) {
   // Label every ~2 years with the calendar year derived from initiation.
   const [initY, initM] = initiationDate.split('-').map(Number)
   const tickYear = (month: number) => {
     const total = (initY ?? 0) * 12 + (initM ?? 1) - 1 + month
     return String(Math.floor(total / 12))
   }
+  const log10 = (v: number) => Math.log10(Math.max(v, 1e-6))
+  const chartData = logScale
+    ? data.map(p => ({ ...p, p10: log10(p.p10), p25: log10(p.p25), p50: log10(p.p50), p75: log10(p.p75), p90: log10(p.p90), mean: log10(p.mean) }))
+    : data
+  const yFormat = logScale
+    ? (v: number) => format(Math.pow(10, v))
+    : format
   return (
     <div>
       <h3 className="text-sm font-semibold text-slate-200">{title}</h3>
       <p className="text-xs text-muted mb-2">{subtitle}</p>
       <div className="h-64 w-full">
         <ResponsiveContainer>
-          <ComposedChart data={data} margin={{ top: 4, right: 12, bottom: 4, left: 8 }}>
+          <ComposedChart data={chartData} margin={{ top: 4, right: 12, bottom: 4, left: 8 }}>
             <CartesianGrid stroke="#334155" strokeDasharray="3 3" opacity={0.4} />
             <XAxis dataKey="month" tickFormatter={tickYear} tick={{ fontSize: 11, fill: '#94a3b8' }}
               interval={23} stroke="#475569" />
-            <YAxis tickFormatter={v => format(v as number)} tick={{ fontSize: 11, fill: '#94a3b8' }}
+            <YAxis tickFormatter={v => yFormat(v as number)} tick={{ fontSize: 11, fill: '#94a3b8' }}
               width={70} stroke="#475569" />
             <Tooltip
               contentStyle={{ background: '#1e293b', border: '1px solid #334155', fontSize: 12 }}
