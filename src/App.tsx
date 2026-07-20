@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import {
   runBacktest, inferPhase, loadReviewLog, saveReviewLog, upsertEntry,
-  DEFAULT_CYCLE_CONFIG, type DrawdownInput, type BacktestResult, type PhaseInfo,
+  DEFAULT_CYCLE_CONFIG, type DrawdownInput, type BacktestResult, type BacktestWindowResult, type PhaseInfo,
   type ReviewLog, type ReviewEntry,
 } from './engine'
 import { getMeanReversionIndex, getPrice } from './services/bitcoin-card'
@@ -13,7 +13,7 @@ const DEFAULT_INPUT: DrawdownInput = {
   planningAge: 92,
   btcBalance: 4.2,
   retentionPct: 0,
-  planningDiscountPct: 30,
+  planningDiscountPct: 5,
 }
 
 function fmt$(n: number): string {
@@ -66,7 +66,7 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen p-4 sm:p-6 max-w-6xl mx-auto">
+    <div className="min-h-screen p-4 sm:p-6 lg:p-8 w-full max-w-[min(100%,96rem)] mx-auto">
       <header className="mb-6">
         <h1 className="text-2xl font-bold text-accent">Bitcoin Drawdown</h1>
         <p className="text-sm text-muted mt-1">
@@ -78,10 +78,15 @@ export default function App() {
       <div className="mb-4 flex flex-wrap gap-4 text-xs">
         {loading && <span className="text-accent-soft">Loading BMRI data...</span>}
         {error && <span className="text-danger">{error}</span>}
-        {spotPrice && <span className="text-success">BTC: {fmt$(spotPrice)}</span>}
+        {spotPrice && (
+          <span className="text-success">
+            BTC: {fmt$(spotPrice)}{bmriData?.source.sourceQuality === 'lite-fallback' && ' (cached)'}
+          </span>
+        )}
         {bmriData && (
           <span className="text-muted">
             BMRI: {Math.round(bmriData.latest.liteIndex)} | {backtest?.currentRegime?.replace('_', ' ') ?? 'unknown'}
+            {bmriData.source.sourceQuality === 'lite-fallback' && ' | cached development data'}
           </span>
         )}
         <span className="text-muted">Phase: {phase.phase.replace('_', ' ')}</span>
@@ -89,11 +94,11 @@ export default function App() {
 
       <section className="mb-6 bg-card-soft rounded-lg border border-border p-4">
         <h2 className="text-sm font-semibold text-slate-200 mb-3">Scenario</h2>
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
           <NumField label="Current age" value={input.currentAge} onChange={v => set('currentAge', v)} />
           <TextField label="Initiation (YYYY-MM)" value={input.initiationDate} onChange={v => set('initiationDate', v)} />
           <NumField label="Planning age" value={input.planningAge} onChange={v => set('planningAge', v)} />
-          <NumField label="BTC balance" value={input.btcBalance} onChange={v => set('btcBalance', v)} />
+          <DecimalField label="Initial BTC balance" value={input.btcBalance} onChange={v => set('btcBalance', v)} />
           <NumField label="Retention %" value={input.retentionPct} onChange={v => set('retentionPct', v)} />
           <NumField label="Planning discount rate %" value={input.planningDiscountPct} onChange={v => set('planningDiscountPct', v)} />
         </div>
@@ -138,6 +143,30 @@ function NumField({ label, value, onChange }: { label: string; value: number; on
   )
 }
 
+function DecimalField({ label, value, onChange }: { label: string; value: number; onChange: (v: number) => void }) {
+  const [draft, setDraft] = useState(String(value))
+  return (
+    <label className="flex flex-col gap-1">
+      <span className="text-xs text-muted">{label}</span>
+      <input
+        type="text"
+        inputMode="decimal"
+        value={draft}
+        onChange={e => {
+          const raw = e.target.value
+          setDraft(raw)
+          const parsed = Number(raw)
+          if (raw.trim() !== '' && Number.isFinite(parsed)) onChange(parsed)
+        }}
+        onBlur={() => {
+          if (draft.trim() === '' || !Number.isFinite(Number(draft))) setDraft(String(value))
+        }}
+        className="bg-card border border-border rounded px-2 py-1 text-sm tabular-nums focus:outline-none focus:border-accent"
+      />
+    </label>
+  )
+}
+
 function TextField({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
   return (
     <label className="flex flex-col gap-1">
@@ -150,14 +179,15 @@ function TextField({ label, value, onChange }: { label: string; value: string; o
 
 function BacktestView({ result }: { result: BacktestResult }) {
   const s = result.summary
+  const comparison = currentPriceComparison(result)
   return (
     <div className="space-y-6">
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
         <Card label="Survival rate" value={`${(s.survivalRate * 100).toFixed(0)}%`}
           tone={s.survivalRate >= 0.5 ? 'success' : 'danger'} />
-        <Card label="Avg monthly" value={fmt$(s.avgMonthlyIncome)} />
-        <Card label="Min monthly" value={fmt$(s.minMonthlyIncome)} />
-        <Card label="Max monthly" value={fmt$(s.maxMonthlyIncome)} />
+        <Card label="Avg monthly @ current price" value={fmt$(comparison.avg)} />
+        <Card label="Min monthly @ current price" value={fmt$(comparison.min)} />
+        <Card label="Max monthly @ current price" value={fmt$(comparison.max)} />
         <Card label="Avg final BTC" value={btc(s.avgFinalBtc)} />
         <Card label="Windows" value={String(result.matchingWindows)} />
       </div>
@@ -182,9 +212,9 @@ function BacktestView({ result }: { result: BacktestResult }) {
               <th className="py-1 pr-2">Start</th>
               <th className="py-1 pr-2">Survived</th>
               <th className="py-1 pr-2">Depletion</th>
-              <th className="py-1 pr-2">Avg/mo</th>
-              <th className="py-1 pr-2">Min</th>
-              <th className="py-1 pr-2">Max</th>
+              <th className="py-1 pr-2">Avg/mo @ current</th>
+              <th className="py-1 pr-2">Min @ current</th>
+              <th className="py-1 pr-2">Max @ current</th>
               <th className="py-1 pr-2">Final</th>
             </tr>
           </thead>
@@ -196,9 +226,9 @@ function BacktestView({ result }: { result: BacktestResult }) {
                   {w.result.summary.survives ? 'Yes' : 'No'}
                 </td>
                 <td className="py-1 pr-2">{w.result.summary.depletionAgeFraction?.toFixed(1) ?? '—'}</td>
-                <td className="py-1 pr-2">{fmt$(w.result.summary.avgMonthlyIncome)}</td>
-                <td className="py-1 pr-2">{fmt$(w.result.summary.minMonthlyIncome)}</td>
-                <td className="py-1 pr-2">{fmt$(w.result.summary.maxMonthlyIncome)}</td>
+                <td className="py-1 pr-2">{fmt$(currentPriceComparison(w).avg)}</td>
+                <td className="py-1 pr-2">{fmt$(currentPriceComparison(w).min)}</td>
+                <td className="py-1 pr-2">{fmt$(currentPriceComparison(w).max)}</td>
                 <td className="py-1 pr-2">{btc(w.result.summary.finalBtcBalance)}</td>
               </tr>
             ))}
@@ -207,6 +237,19 @@ function BacktestView({ result }: { result: BacktestResult }) {
       </div>
     </div>
   )
+}
+
+function currentPriceComparison(result: BacktestResult | BacktestWindowResult) {
+  const windows = 'windows' in result ? result.windows : [result]
+  const values = windows.flatMap(w => {
+    const currentPrice = w.result.rows[0]?.btcPrice ?? 0
+    return w.result.rows.map(row => row.actualBtc * currentPrice)
+  })
+  return {
+    avg: values.length > 0 ? values.reduce((sum, value) => sum + value, 0) / values.length : 0,
+    min: values.length > 0 ? Math.min(...values) : 0,
+    max: values.length > 0 ? Math.max(...values) : 0,
+  }
 }
 
 function WindowDetail({ window: w }: { window: import('./engine').BacktestWindowResult }) {
