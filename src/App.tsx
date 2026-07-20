@@ -118,7 +118,7 @@ export default function App() {
 
         {tab === 'backtest' && backtest && <BacktestView result={backtest} />}
         {tab === 'scenario' && backtest && backtest.windows.length > 0 && (
-          <WindowDetail window={backtest.windows[0]!} />
+          <WindowDetail window={backtest.windows[0]!} warnings={backtest.warnings} />
         )}
         {tab === 'review' && (
           <ReviewView log={reviewLog} onUpdate={handleReview} phase={phase} />
@@ -252,17 +252,28 @@ function currentPriceComparison(result: BacktestResult | BacktestWindowResult) {
   }
 }
 
-function WindowDetail({ window: w }: { window: import('./engine').BacktestWindowResult }) {
+function WindowDetail({ window: w, warnings }: { window: import('./engine').BacktestWindowResult; warnings: string[] }) {
   const rows = w.result.rows.slice(0, 50)
+  const comparison = currentPriceComparison(w)
   return (
     <div className="space-y-4">
       <h3 className="text-sm font-semibold text-slate-200">First window: {w.startLabel}</h3>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 text-xs">
         <Card label="Survives" value={w.result.summary.survives ? 'Yes' : 'No'} tone={w.result.summary.survives ? 'success' : 'danger'} />
         <Card label="Depletion" value={w.result.summary.depletionAgeFraction?.toFixed(1) ?? '—'} />
-        <Card label="Avg/mo" value={fmt$(w.result.summary.avgMonthlyIncome)} />
+        <Card label="Avg/mo @ current price" value={fmt$(comparison.avg)} />
         <Card label="Final BTC" value={btc(w.result.summary.finalBtcBalance)} />
       </div>
+      <p className="text-xs text-muted">
+        Nominal path-price avg {fmt$(w.result.summary.avgMonthlyIncome)}/mo — the historical window replayed
+        at its own (rebased) prices, including any bull runs after the start. Not comparable across windows;
+        use @ current price values for planning.
+      </p>
+      {warnings.length > 0 && (
+        <div className="text-xs text-accent-soft bg-card-soft rounded p-2 border border-border">
+          {warnings.map((w2, i) => <div key={i}>⚠ {w2}</div>)}
+        </div>
+      )}
       <div className="overflow-x-auto max-h-96 overflow-y-auto">
         <table className="w-full text-xs tabular-nums">
           <thead className="text-left text-muted border-b border-border sticky top-0 bg-card-soft">
