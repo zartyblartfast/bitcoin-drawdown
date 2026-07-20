@@ -1,9 +1,12 @@
 import { useState, useEffect } from 'react'
 import {
-  runBacktest, inferPhase, loadReviewLog, saveReviewLog, upsertEntry,
+  runBacktest, inferPhase, loadReviewLog, saveReviewLog, upsertEntry, buildFanSeries,
   DEFAULT_CYCLE_CONFIG, type DrawdownInput, type BacktestResult, type BacktestWindowResult, type PhaseInfo,
   type ReviewLog, type ReviewEntry,
 } from './engine'
+import {
+  ResponsiveContainer, ComposedChart, Area, Line, XAxis, YAxis, Tooltip, CartesianGrid,
+} from 'recharts'
 import { getMeanReversionIndex, getPrice } from './services/bitcoin-card'
 import type { MeanReversionIndex } from './services/bitcoin-card/types.js'
 
@@ -33,7 +36,7 @@ export default function App() {
   const [backtest, setBacktest] = useState<BacktestResult | null>(null)
   const [reviewLog, setReviewLog] = useState<ReviewLog>(() => loadReviewLog())
   const [phase, setPhase] = useState<PhaseInfo>(() => inferPhase(input))
-  const [tab, setTab] = useState<'scenario' | 'backtest' | 'review'>('backtest')
+  const [tab, setTab] = useState<'windows' | 'backtest' | 'review'>('backtest')
 
   useEffect(() => {
     setLoading(true)
@@ -106,19 +109,19 @@ export default function App() {
 
       <section className="mb-6">
         <div className="flex gap-1 mb-4 border-b border-border">
-          {(['backtest', 'scenario', 'review'] as const).map(t => (
+          {(['backtest', 'windows', 'review'] as const).map(t => (
             <button key={t} onClick={() => setTab(t)}
               className={`px-3 py-2 text-sm capitalize border-b-2 transition-colors ${
                 tab === t ? 'border-accent text-accent' : 'border-transparent text-muted hover:text-slate-200'
               }`}>
-              {t === 'scenario' ? 'First Window' : t}
+              {t === 'windows' ? 'Windows' : t}
             </button>
           ))}
         </div>
 
         {tab === 'backtest' && backtest && <BacktestView result={backtest} planningAge={input.planningAge} />}
-        {tab === 'scenario' && backtest && backtest.windows.length > 0 && (
-          <WindowDetail window={backtest.windows[0]!} warnings={backtest.warnings} />
+        {tab === 'windows' && backtest && backtest.windows.length > 0 && (
+          <WindowsView backtest={backtest} planningAge={input.planningAge} initiationDate={input.initiationDate} />
         )}
         {tab === 'review' && (
           <ReviewView log={reviewLog} onUpdate={handleReview} phase={phase} />
@@ -285,57 +288,145 @@ function currentPriceComparison(result: BacktestResult | BacktestWindowResult) {
   }
 }
 
-function WindowDetail({ window: w, warnings }: { window: import('./engine').BacktestWindowResult; warnings: string[] }) {
-  const rows = w.result.rows.slice(0, 50)
+function WindowsView({ backtest, planningAge, initiationDate }: {
+  backtest: BacktestResult
+  planningAge: number
+  initiationDate: string
+}) {
+  const [selectedIdx, setSelectedIdx] = useState(0)
+  const w = backtest.windows[selectedIdx] ?? backtest.windows[0]!
   const comparison = currentPriceComparison(w)
+
+  // Fan series across all windows: BTC balance and current-price income.
+  const balanceFan = buildFanSeries(backtest.windows, row => row.endBtc)
+  const currentPrice = w.result.rows[0]?.btcPrice ?? 0
+  const incomeFan = buildFanSeries(backtest.windows, row => row.actualBtc * currentPrice)
+  const fullCount = backtest.windows.length
+  const shortAt = balanceFan.findIndex(p => p.count < fullCount)
+
   return (
-    <div className="space-y-4">
-      <h3 className="text-sm font-semibold text-slate-200">First window: {w.startLabel}</h3>
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 text-xs">
-        <Card label="Survives" value={w.result.summary.survives ? 'Yes' : 'No'} tone={w.result.summary.survives ? 'success' : 'danger'} />
-        <Card label="Depletion" value={w.result.summary.depletionAgeFraction?.toFixed(1) ?? '—'} />
-        <Card label="Avg/mo @ current price" value={fmt$(comparison.avg)} />
-        <Card label="Final BTC" value={btc(w.result.summary.finalBtcBalance)} />
-      </div>
-      <p className="text-xs text-muted">
-        Nominal path-price avg {fmt$(w.result.summary.avgMonthlyIncome)}/mo — the historical window replayed
-        at its own (rebased) prices, including any bull runs after the start. Not comparable across windows;
-        use @ current price values for planning.
-      </p>
-      {warnings.length > 0 && (
-        <div className="text-xs text-accent-soft bg-card-soft rounded p-2 border border-border">
-          {warnings.map((w2, i) => <div key={i}>⚠ {w2}</div>)}
-        </div>
+    <div className="space-y-6">
+      <FanChart
+        title="BTC balance across windows"
+        subtitle="Percentile bands (p10-p90 outer, p25-p75 inner), mean line, per month from initiation"
+        data={balanceFan}
+        format={v => v.toFixed(3)}
+        unit="BTC"
+        initiationDate={initiationDate}
+      />
+      {shortAt > 0 && (
+        <p className="text-xs text-muted -mt-4">
+          Bands narrow after month {shortAt}: exhausted windows stop contributing, so the tail rests on fewer paths.
+        </p>
       )}
-      <div className="overflow-x-auto max-h-96 overflow-y-auto">
-        <table className="w-full text-xs tabular-nums">
-          <thead className="text-left text-muted border-b border-border sticky top-0 bg-card-soft">
-            <tr>
-              <th className="py-1 pr-2">Date</th>
-              <th className="py-1 pr-2">Age</th>
-              <th className="py-1 pr-2">Price</th>
-              <th className="py-1 pr-2">ARVA</th>
-              <th className="py-1 pr-2">Mult</th>
-              <th className="py-1 pr-2">Rec BTC</th>
-              <th className="py-1 pr-2">Rec $</th>
-              <th className="py-1 pr-2">End BTC</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r, i) => (
-              <tr key={i} className={`border-b border-border ${r.depleted ? 'text-danger' : ''}`}>
-                <td className="py-1 pr-2">{r.year}-{String(r.month).padStart(2, '0')}</td>
-                <td className="py-1 pr-2">{r.ageFraction.toFixed(1)}</td>
-                <td className="py-1 pr-2">{fmt$(r.btcPrice)}</td>
-                <td className="py-1 pr-2">{r.arvaTargetBtc.toFixed(8)}</td>
-                <td className="py-1 pr-2">{r.cycleMultiplier.toFixed(2)}x</td>
-                <td className="py-1 pr-2">{r.recommendedBtc.toFixed(8)}</td>
-                <td className="py-1 pr-2">{fmt$(r.recommendedFiat)}</td>
-                <td className="py-1 pr-2">{r.endBtc.toFixed(8)}</td>
+      <FanChart
+        title="Monthly income @ current price"
+        subtitle="BTC withdrawal each month valued at today's spot; bands + mean as above"
+        data={incomeFan}
+        format={v => fmt$(v)}
+        unit="$"
+        initiationDate={initiationDate}
+      />
+
+      <div>
+        <h3 className="text-sm font-semibold text-slate-200 mb-2">Window detail</h3>
+        <div className="flex flex-wrap gap-1 mb-3">
+          {backtest.windows.map((win, i) => (
+            <button key={i} onClick={() => setSelectedIdx(i)}
+              className={`px-2 py-1 text-xs rounded border transition-colors ${
+                i === selectedIdx ? 'border-accent text-accent' : 'border-border text-muted hover:text-slate-200'
+              }`}>
+              {win.startLabel.slice(0, 7)}
+            </button>
+          ))}
+        </div>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 text-xs mb-3">
+          <Card label="Outcome" value={outcomeLabel(w, planningAge)} />
+          <Card label="Stack exhausted" value={w.result.summary.depletionAgeFraction?.toFixed(1) ?? '—'} />
+          <Card label="Avg/mo @ current price" value={fmt$(comparison.avg)} />
+          <Card label="Final BTC" value={btc(w.result.summary.finalBtcBalance)} />
+        </div>
+        <div className="overflow-x-auto max-h-[32rem] overflow-y-auto">
+          <table className="w-full text-xs tabular-nums">
+            <thead className="text-left text-muted border-b border-border sticky top-0 bg-card-soft">
+              <tr>
+                <th className="py-1 pr-2">Date</th>
+                <th className="py-1 pr-2">Age</th>
+                <th className="py-1 pr-2">Price</th>
+                <th className="py-1 pr-2">ARVA</th>
+                <th className="py-1 pr-2">Mult</th>
+                <th className="py-1 pr-2">Rec BTC</th>
+                <th className="py-1 pr-2">Rec $</th>
+                <th className="py-1 pr-2">End BTC</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {w.result.rows.map((r, i) => (
+                <tr key={i} className={`border-b border-border ${r.depleted ? 'text-danger' : ''}`}>
+                  <td className="py-1 pr-2">{r.year}-{String(r.month).padStart(2, '0')}</td>
+                  <td className="py-1 pr-2">{r.ageFraction.toFixed(1)}</td>
+                  <td className="py-1 pr-2">{fmt$(r.btcPrice)}</td>
+                  <td className="py-1 pr-2">{r.arvaTargetBtc.toFixed(8)}</td>
+                  <td className="py-1 pr-2">{r.cycleMultiplier.toFixed(2)}x</td>
+                  <td className="py-1 pr-2">{r.recommendedBtc.toFixed(8)}</td>
+                  <td className="py-1 pr-2">{fmt$(r.recommendedFiat)}</td>
+                  <td className="py-1 pr-2">{r.endBtc.toFixed(8)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <p className="text-xs text-muted mt-1">{w.result.rows.length} months shown (full horizon to planning age).</p>
+      </div>
+    </div>
+  )
+}
+
+interface FanChartProps {
+  title: string
+  subtitle: string
+  data: ReturnType<typeof buildFanSeries>
+  format: (v: number) => string
+  unit: string
+  initiationDate: string
+}
+
+function FanChart({ title, subtitle, data, format, unit, initiationDate }: FanChartProps) {
+  // Label every ~2 years with the calendar year derived from initiation.
+  const [initY, initM] = initiationDate.split('-').map(Number)
+  const tickYear = (month: number) => {
+    const total = (initY ?? 0) * 12 + (initM ?? 1) - 1 + month
+    return String(Math.floor(total / 12))
+  }
+  return (
+    <div>
+      <h3 className="text-sm font-semibold text-slate-200">{title}</h3>
+      <p className="text-xs text-muted mb-2">{subtitle}</p>
+      <div className="h-64 w-full">
+        <ResponsiveContainer>
+          <ComposedChart data={data} margin={{ top: 4, right: 12, bottom: 4, left: 8 }}>
+            <CartesianGrid stroke="#334155" strokeDasharray="3 3" opacity={0.4} />
+            <XAxis dataKey="month" tickFormatter={tickYear} tick={{ fontSize: 11, fill: '#94a3b8' }}
+              interval={23} stroke="#475569" />
+            <YAxis tickFormatter={v => format(v as number)} tick={{ fontSize: 11, fill: '#94a3b8' }}
+              width={70} stroke="#475569" />
+            <Tooltip
+              contentStyle={{ background: '#1e293b', border: '1px solid #334155', fontSize: 12 }}
+              labelFormatter={m => `Month ${m} (${tickYear(m as number)})`}
+              formatter={(value: number, name: string) => [format(value) + (unit === 'BTC' ? ' BTC' : ''), name]}
+            />
+            {/* Outer band p10-p90: stack base + span so it renders as a band, not from zero. */}
+            <Area dataKey="p10" stackId="outer" stroke="none" fill="transparent" legendType="none" />
+            <Area dataKey={(d: { p90: number; p10: number }) => d.p90 - d.p10} stackId="outer"
+              stroke="none" fill="#f59e0b" fillOpacity={0.22} name="p10-p90" />
+            {/* Inner band p25-p75. */}
+            <Area dataKey="p25" stackId="inner" stroke="none" fill="transparent" legendType="none" />
+            <Area dataKey={(d: { p75: number; p25: number }) => d.p75 - d.p25} stackId="inner"
+              stroke="none" fill="#f59e0b" fillOpacity={0.4} name="p25-p75" />
+            <Line dataKey="p50" stroke="#fbbf24" strokeOpacity={0.9} dot={false} name="median" strokeWidth={1.5} />
+            <Line dataKey="mean" stroke="#f8fafc" dot={false} name="mean" strokeWidth={2} />
+          </ComposedChart>
+        </ResponsiveContainer>
       </div>
     </div>
   )
