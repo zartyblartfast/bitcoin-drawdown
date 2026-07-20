@@ -116,7 +116,7 @@ export default function App() {
           ))}
         </div>
 
-        {tab === 'backtest' && backtest && <BacktestView result={backtest} />}
+        {tab === 'backtest' && backtest && <BacktestView result={backtest} planningAge={input.planningAge} />}
         {tab === 'scenario' && backtest && backtest.windows.length > 0 && (
           <WindowDetail window={backtest.windows[0]!} warnings={backtest.warnings} />
         )}
@@ -177,14 +177,17 @@ function TextField({ label, value, onChange }: { label: string; value: string; o
   )
 }
 
-function BacktestView({ result }: { result: BacktestResult }) {
+function BacktestView({ result, planningAge }: { result: BacktestResult; planningAge: number }) {
   const s = result.summary
   const comparison = currentPriceComparison(result)
+  const onTargetCount = result.windows.filter(w => classifyWindow(w, planningAge) === 'on_target').length
+  const earlyCount = result.windows.filter(w => classifyWindow(w, planningAge) === 'early').length
+  const intactCount = result.windows.length - onTargetCount - earlyCount
   return (
     <div className="space-y-6">
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-        <Card label="Survival rate" value={`${(s.survivalRate * 100).toFixed(0)}%`}
-          tone={s.survivalRate >= 0.5 ? 'success' : 'danger'} />
+        <Card label="Stack lasts to plan age" value={`${intactCount}/${result.windows.length}`}
+          tone={earlyCount > 0 ? 'danger' : 'success'} />
         <Card label="Avg monthly @ current price" value={fmt$(comparison.avg)} />
         <Card label="Min monthly @ current price" value={fmt$(comparison.min)} />
         <Card label="Max monthly @ current price" value={fmt$(comparison.max)} />
@@ -200,8 +203,13 @@ function BacktestView({ result }: { result: BacktestResult }) {
 
       {s.depletionAges.length > 0 && (
         <div>
-          <h3 className="text-sm font-semibold text-slate-200 mb-1">Depletion ages (across windows)</h3>
+          <h3 className="text-sm font-semibold text-slate-200 mb-1">Stack exhausted at age (across windows)</h3>
           <p className="text-xs text-muted tabular-nums">{s.depletionAges.join(', ')}</p>
+          <p className="text-xs text-muted mt-1">
+            With retention 0%, ARVA is designed to amortize the stack to zero by the planning age — reaching
+            zero near the target is the plan working, not failing. Amber = exhausted within 2y of the planning
+            age (on-target amortization); red = exhausted materially early (real shortfall).
+          </p>
         </div>
       )}
 
@@ -210,8 +218,8 @@ function BacktestView({ result }: { result: BacktestResult }) {
           <thead className="text-left text-muted border-b border-border">
             <tr>
               <th className="py-1 pr-2">Start</th>
-              <th className="py-1 pr-2">Survived</th>
-              <th className="py-1 pr-2">Depletion</th>
+              <th className="py-1 pr-2">Outcome</th>
+              <th className="py-1 pr-2">Stack exhausted</th>
               <th className="py-1 pr-2">Avg/mo @ current</th>
               <th className="py-1 pr-2">Min @ current</th>
               <th className="py-1 pr-2">Max @ current</th>
@@ -222,8 +230,8 @@ function BacktestView({ result }: { result: BacktestResult }) {
             {result.windows.map((w, i) => (
               <tr key={i} className="border-b border-border">
                 <td className="py-1 pr-2">{w.startLabel}</td>
-                <td className={w.result.summary.survives ? 'text-success' : 'text-danger'}>
-                  {w.result.summary.survives ? 'Yes' : 'No'}
+                <td className={outcomeTone(w, planningAge)}>
+                  {outcomeLabel(w, planningAge)}
                 </td>
                 <td className="py-1 pr-2">{w.result.summary.depletionAgeFraction?.toFixed(1) ?? '—'}</td>
                 <td className="py-1 pr-2">{fmt$(currentPriceComparison(w).avg)}</td>
@@ -237,6 +245,31 @@ function BacktestView({ result }: { result: BacktestResult }) {
       </div>
     </div>
   )
+}
+
+/** Outcome classification: intact (stack > 0 at plan age), on-target (hit 0 within 2y of plan age), early. */
+type WindowOutcome = 'intact' | 'on_target' | 'early'
+
+function classifyWindow(w: BacktestWindowResult, planningAge: number): WindowOutcome {
+  const s = w.result.summary
+  if (s.survives || s.depletionAgeFraction === null) return 'intact'
+  return s.depletionAgeFraction >= planningAge - 2 ? 'on_target' : 'early'
+}
+
+function outcomeLabel(w: BacktestWindowResult, planningAge: number): string {
+  switch (classifyWindow(w, planningAge)) {
+    case 'intact': return 'Lasts to plan age'
+    case 'on_target': return 'On-target amortization'
+    case 'early': return 'Exhausted early'
+  }
+}
+
+function outcomeTone(w: BacktestWindowResult, planningAge: number): string {
+  switch (classifyWindow(w, planningAge)) {
+    case 'intact': return 'text-success'
+    case 'on_target': return 'text-accent-soft'
+    case 'early': return 'text-danger'
+  }
 }
 
 function currentPriceComparison(result: BacktestResult | BacktestWindowResult) {

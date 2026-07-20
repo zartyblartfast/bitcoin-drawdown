@@ -6,11 +6,64 @@
  * and aggregates survival rates and income distributions.
  */
 
-import { runDrawdown, inferPhase } from './simulator.js'
-import { computeCycleSignal, regimeFromBmri, buildCycleSignalsFromHistory, getSignalForMonth } from './cycleSignal.js'
+import { runDrawdown } from './simulator.js'
+import { computeCycleSignal, regimeFromBmri } from './cycleSignal.js'
 import { type DrawdownInput, type BacktestResult, type BacktestWindowResult, type CycleConfig, type CycleSignal } from './types.js'
 import { DEFAULT_CYCLE_CONFIG } from './types.js'
-import type { MeanReversionIndex } from '../services/bitcoin-card/types.js'
+import type { MeanReversionHistoryPoint, MeanReversionIndex } from '../services/bitcoin-card/types.js'
+import { selectHistoricalStarts } from './marketState.js'
+import { fitPowerLaw, impliedAnnualGrowth, type PowerLawFit } from './powerLaw.js'
+
+/** Resample dated observations to one month-end point per calendar month. */
+export function resampleToMonthEnd(history: MeanReversionHistoryPoint[]): MeanReversionHistoryPoint[] {
+  const monthEnd = new Map<string, MeanReversionHistoryPoint>()
+  for (const point of history) monthEnd.set(point.date.slice(0, 7), point)
+  return [...monthEnd.values()].sort((a, b) => a.date.localeCompare(b.date))
+}
+
+/** Rebase a historical price path so its first point equals the current BTC price. */
+export function rebasePricePath(historicalPrices: number[], currentPrice: number): number[] {
+  const startPrice = historicalPrices[0]
+  if (!startPrice || startPrice <= 0 || !Number.isFinite(currentPrice) || currentPrice <= 0) return historicalPrices
+  const scale = currentPrice / startPrice
+  return historicalPrices.map(price => price * scale)
+}
+
+/**
+ * Extend a short price path by growing the last price at the fitted power-law
+ * band's decaying rate (beta/t), instead of freezing it flat. Continues the
+ * log step from the last real date; deterministic, no cycle noise (the signal
+ * carry-forward already flattens the tail's modulation).
+ */
+export function extendWithPowerLaw(
+  prices: number[],
+  totalMonths: number,
+  fit: PowerLawFit,
+  lastDate: string,
+): number[] {
+  if (prices.length === 0 || prices.length >= totalMonths) return prices
+  const out = [...prices]
+  let cursor = lastDate.slice(0, 10)
+  let price = prices[prices.length - 1]!
+  while (out.length < totalMonths) {
+    // beta * ln(1 + dt/t) — exact on-band step, same as powerLaw.monthlyLogStep.
+    const tDays = (Date.parse(cursor) - Date.UTC(2009, 0, 3)) / 86_400_000
+    const step = tDays > 0 ? fit.beta * Math.log(1 + (365.25 / 12) / tDays) : 0
+    price *= Math.exp(step)
+    out.push(price)
+    cursor = new Date(Date.parse(cursor) + (365.25 / 12) * 86_400_000).toISOString().slice(0, 10)
+  }
+  return out
+}
+
+/** Fit the power law from whatever history resolution we have. Safe on short/odd data. */
+function tryFitPowerLaw(history: MeanReversionHistoryPoint[]): PowerLawFit | null {
+  try {
+    return fitPowerLaw(history.map(p => ({ date: p.date, price: p.price })), [0.5])
+  } catch {
+    return null
+  }
+}
 
 /**
  * Run a backtest over historical BMRI + price data.
@@ -27,7 +80,7 @@ export function runBacktest(
   regimeBand: number = 5,
 ): BacktestResult {
   const warnings: string[] = []
-  const history = bmriData.history
+  const history = resampleToMonthEnd(bmriData.history)
   if (history.length === 0) {
     return { currentRegime: 'neutral', matchingWindows: 0, windows: [], summary: emptyBacktestSummary(), cycleConfig: config, warnings: ['Empty BMRI history.'] }
   }
@@ -38,30 +91,35 @@ export function runBacktest(
   const currentRegime = regimeFromBmri(currentBmri)
   const currentSignal = computeCycleSignal(currentBmri, 'neutral', config) // use BMRI regime, not risk band
 
-  // Build cycle signal lookup from BMRI history.
-  const signalMap = buildCycleSignalsFromHistory(history, config)
 
   // Find historical windows starting at similar BMRI regimes.
   // A window is defined by a start index in the history, where the liteIndex is within
   // [currentBmri - regimeBand, currentBmri + regimeBand].
   // The window runs from that index to the end of history (or until the planning horizon runs out).
-  const phaseInfo = inferPhase(input)
-  const totalMonths = phaseInfo.monthsRemaining
+  const totalMonths = (input.planningAge - input.currentAge) * 12
   if (totalMonths <= 0) {
     warnings.push('Drawdown horizon is zero or negative months.')
     return { currentRegime, matchingWindows: 0, windows: [], summary: emptyBacktestSummary(), cycleConfig: config, warnings }
   }
-
-  const matchedStarts: number[] = []
-  for (let i = 0; i < history.length - 1; i++) {
-    const bmri = history[i]!.liteIndex
-    if (Math.abs(bmri - currentBmri) <= regimeBand) {
-      // Avoid overlapping windows that are too close (require at least 12 months apart).
-      if (matchedStarts.length === 0 || (i - matchedStarts[matchedStarts.length - 1]!) >= 12) {
-        matchedStarts.push(i)
-      }
+  // Tail extension: beyond available history, grow prices at the fitted power-law
+  // band's decaying rate (beta/t) instead of freezing flat. A flat tail made every
+  // window converge to the same mechanical ARVA endgame, which is why depletion
+  // ages clustered. Fall back to flat padding if the fit is unavailable.
+  const plFit = history.length < totalMonths ? tryFitPowerLaw(bmriData.history) : null
+  if (history.length < totalMonths) {
+    if (plFit) {
+      warnings.push(
+        `Historical data covers ${history.length} months, shorter than the ${totalMonths}-month horizon; ` +
+        `beyond the data, prices grow at the fitted power-law rate (~${(impliedAnnualGrowth(plFit, history[history.length - 1]!.date) * 100).toFixed(0)}%/yr now, decaying) ` +
+        `and the BMRI signal is carried forward at its last value.`
+      )
+    } else {
+      warnings.push(`Historical data covers ${history.length} months, shorter than the ${totalMonths}-month horizon; prices and signals are carried forward after the available data.`)
     }
   }
+  warnings.push(`Historical price paths are rebased to the current BTC price of $${Math.round(latest.price).toLocaleString('en-US')}; historical percentage moves are preserved.`)
+
+  const matchedStarts = selectHistoricalStarts(history, regimeBand)
 
   if (matchedStarts.length === 0) {
     // Fallback: take windows at every available start point regardless of regime.
@@ -79,24 +137,40 @@ export function runBacktest(
   for (const startIdx of windows) {
     const startPoint = history[startIdx]!
     // Build monthly price array from this point forward.
-    const monthlyPrices: number[] = []
-    for (let j = startIdx; j < history.length && monthlyPrices.length < totalMonths; j++) {
-      monthlyPrices.push(history[j]!.price)
+    const historicalPrices: number[] = []
+    for (let j = startIdx; j < history.length && historicalPrices.length < totalMonths; j++) {
+      historicalPrices.push(history[j]!.price)
     }
-    // Pad with last price if short.
+    const monthlyPrices = rebasePricePath(historicalPrices, latest.price)
+    // Extend short paths with the power-law tail (or flat pad as fallback).
     if (monthlyPrices.length < totalMonths && monthlyPrices.length > 0) {
-      const lastPrice = monthlyPrices[monthlyPrices.length - 1]!
-      while (monthlyPrices.length < totalMonths) monthlyPrices.push(lastPrice)
+      const lastRealDate = history[Math.min(startIdx + monthlyPrices.length, history.length) - 1]!.date
+      if (plFit) {
+        const extended = extendWithPowerLaw(monthlyPrices, totalMonths, plFit, lastRealDate)
+        monthlyPrices.length = 0
+        monthlyPrices.push(...extended)
+      } else {
+        const lastPrice = monthlyPrices[monthlyPrices.length - 1]!
+        while (monthlyPrices.length < totalMonths) monthlyPrices.push(lastPrice)
+      }
     }
 
-    // Create a signal function that looks up from the signal map.
+    // Follow this historical window by relative month offset. Looking up by
+    // the simulated calendar date would incorrectly use the latest signal for
+    // every historical window.
+    const windowSignals = monthlyPrices.map((_, offset) => {
+      const point = history[startIdx + offset] ?? history[history.length - 1]!
+      return computeCycleSignal(point.liteIndex, 'neutral', config)
+    })
+    let signalOffset = 0
+    const fallbackSignal = windowSignals[windowSignals.length - 1] ?? currentSignal
+
     const startDate = startPoint.date // "YYYY-MM-DD"
     const startYear = Number(startDate.slice(0, 4))
-    const startMonth = Number(startDate.slice(5, 7))
-    void startMonth // used by signal offset calibration in future versions
-
-    const signalFn = (year: number, month: number): CycleSignal => {
-      return getSignalForMonth(year, month, signalMap, currentSignal)
+    const signalFn = (_year: number, _month: number): CycleSignal => {
+      const signal = windowSignals[signalOffset] ?? fallbackSignal
+      signalOffset++
+      return signal
     }
 
     const result = runDrawdown(input, monthlyPrices, signalFn)
