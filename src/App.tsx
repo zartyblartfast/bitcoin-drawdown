@@ -29,6 +29,10 @@ function btc(n: number): string {
 
 export default function App() {
   const [input, setInput] = useState<DrawdownInput>(DEFAULT_INPUT)
+  // Assumed fiat inflation, %/yr. Display-only: deflates the nominal
+  // (path-price) income chart to initiation-year purchasing power. Not part of
+  // DrawdownInput — it does not affect the withdrawal math.
+  const [inflationPct, setInflationPct] = useState(5)
   const [bmriData, setBmriData] = useState<MeanReversionIndex | null>(null)
   const [spotPrice, setSpotPrice] = useState<number | null>(null)
   const [loading, setLoading] = useState(false)
@@ -97,13 +101,14 @@ export default function App() {
 
       <section className="mb-6 bg-card-soft rounded-lg border border-border p-4">
         <h2 className="text-sm font-semibold text-slate-200 mb-3">Scenario</h2>
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-7">
           <NumField label="Current age" value={input.currentAge} onChange={v => set('currentAge', v)} />
           <TextField label="Initiation (YYYY-MM)" value={input.initiationDate} onChange={v => set('initiationDate', v)} />
           <NumField label="Planning age" value={input.planningAge} onChange={v => set('planningAge', v)} />
           <DecimalField label="Initial BTC balance" value={input.btcBalance} onChange={v => set('btcBalance', v)} />
           <NumField label="Retention %" value={input.retentionPct} onChange={v => set('retentionPct', v)} />
           <NumField label="Planning discount rate %" value={input.planningDiscountPct} onChange={v => set('planningDiscountPct', v)} />
+          <NumField label="Assumed inflation %" value={inflationPct} onChange={setInflationPct} />
         </div>
       </section>
 
@@ -121,7 +126,7 @@ export default function App() {
 
         {tab === 'backtest' && backtest && <BacktestView result={backtest} planningAge={input.planningAge} />}
         {tab === 'windows' && backtest && backtest.windows.length > 0 && (
-          <WindowsView backtest={backtest} planningAge={input.planningAge} initiationDate={input.initiationDate} />
+          <WindowsView backtest={backtest} planningAge={input.planningAge} initiationDate={input.initiationDate} inflationPct={inflationPct} />
         )}
         {tab === 'review' && (
           <ReviewView log={reviewLog} onUpdate={handleReview} phase={phase} />
@@ -288,12 +293,14 @@ function currentPriceComparison(result: BacktestResult | BacktestWindowResult) {
   }
 }
 
-function WindowsView({ backtest, planningAge, initiationDate }: {
+function WindowsView({ backtest, planningAge, initiationDate, inflationPct }: {
   backtest: BacktestResult
   planningAge: number
   initiationDate: string
+  inflationPct: number
 }) {
   const [selectedIdx, setSelectedIdx] = useState(0)
+  const [inflationAdjusted, setInflationAdjusted] = useState(true)
   const w = backtest.windows[selectedIdx] ?? backtest.windows[0]!
   const comparison = currentPriceComparison(w)
 
@@ -303,7 +310,16 @@ function WindowsView({ backtest, planningAge, initiationDate }: {
   const incomeFan = buildFanSeries(backtest.windows, row => row.actualBtc * currentPrice)
   // Nominal (path-price) income: each window's withdrawal valued at THAT month's
   // simulated price. Grows into the tail — log scale required.
+  // When inflationAdjusted, deflate to initiation-year purchasing power by
+  // dividing by (1+inflation)^(months/12).
+  const monthlyInflation = Math.pow(1 + Math.max(inflationPct, 0) / 100, 1 / 12)
   const incomePathFan = buildFanSeries(backtest.windows, row => Math.max(row.actualFiat, 1))
+  const incomePathDisplay = inflationAdjusted
+    ? incomePathFan.map(p => {
+        const deflator = Math.pow(monthlyInflation, p.month)
+        return { ...p, p10: p.p10 / deflator, p25: p.p25 / deflator, p50: p.p50 / deflator, p75: p.p75 / deflator, p90: p.p90 / deflator, mean: p.mean / deflator }
+      })
+    : incomePathFan
   const fullCount = backtest.windows.length
   const shortAt = balanceFan.findIndex(p => p.count < fullCount)
 
@@ -330,15 +346,32 @@ function WindowsView({ backtest, planningAge, initiationDate }: {
         unit="$"
         initiationDate={initiationDate}
       />
-      <FanChart
-        title="Monthly income @ path price (nominal)"
-        subtitle="Each month's withdrawal valued at that month's simulated BTC price — includes assumed BTC price growth; log scale"
-        data={incomePathFan}
-        format={v => fmt$(v)}
-        unit="$"
-        initiationDate={initiationDate}
-        logScale
-      />
+      <div>
+        <div className="flex items-center gap-2 mb-1">
+          <h3 className="text-sm font-semibold text-slate-200">
+            Monthly income @ path price {inflationAdjusted ? `(real, ${inflationPct}% inflation-adjusted)` : '(nominal)'}
+          </h3>
+          <label className="flex items-center gap-1 text-xs text-muted cursor-pointer select-none">
+            <input type="checkbox" checked={inflationAdjusted} onChange={e => setInflationAdjusted(e.target.checked)}
+              className="accent-amber-500" />
+            Inflation adjusted
+          </label>
+        </div>
+        <p className="text-xs text-muted mb-2">
+          {inflationAdjusted
+            ? `Path-price income deflated at ${inflationPct}%/yr to initiation-year purchasing power — shows BTC's real growth above assumed inflation; log scale`
+            : "Each month's withdrawal valued at that month's simulated BTC price — includes assumed BTC price growth AND fiat inflation; log scale"}
+        </p>
+        <FanChart
+          title=""
+          subtitle=""
+          data={incomePathDisplay}
+          format={v => fmt$(v)}
+          unit="$"
+          initiationDate={initiationDate}
+          logScale
+        />
+      </div>
 
       <div>
         <h3 className="text-sm font-semibold text-slate-200 mb-2">Window detail</h3>
@@ -393,7 +426,8 @@ function WindowsView({ backtest, planningAge, initiationDate }: {
         <p className="text-xs text-muted mt-1">
           {w.result.rows.length} months shown (full horizon to planning age). Rec $ (path price) values the
           withdrawal at that month's simulated BTC price (which grows in the tail); Rec $ @ current values it
-          at today's spot — the same basis as the income chart above, comparable across years.
+          at today's spot — the same basis as the @ current price chart above. The path-price chart can show
+          this nominal series deflated by the assumed inflation rate.
         </p>
       </div>
     </div>
