@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { rebasePricePath, resampleToMonthEnd, runBacktest, extendWithPowerLaw } from '../backtest.js'
+import { rebasePricePath, resampleToMonthEnd, runBacktest, extendWithPowerLaw, buildPreInitiationPath } from '../backtest.js'
 import { fitPowerLaw } from '../powerLaw.ts'
 import type { DrawdownInput } from '../types.js'
 import type { MeanReversionHistoryPoint, MeanReversionIndex } from '../../services/bitcoin-card/types.js'
@@ -77,7 +77,8 @@ describe('extendWithPowerLaw', () => {
 describe('runBacktest history alignment', () => {
   it('uses one price and signal per historical month, not per daily observation', () => {
     const input: DrawdownInput = {
-      currentAge: 65,
+      preInitiationDate: '2026-06',
+      ageAtPreInitiation: 65,
       initiationDate: '2026-06',
       planningAge: 66,
       btcBalance: 1,
@@ -103,5 +104,47 @@ describe('runBacktest history alignment', () => {
     expect(result.windows[0]!.result.rows.slice(0, 3).map(row => row.btcPrice)).toEqual([330, 660, 990])
     expect(result.windows[0]!.result.rows.slice(0, 3).map(row => row.cycleMultiplier)).toEqual([1, 0, 2])
     expect(result.warnings[0]).toContain('Historical data covers 3 months')
+  })
+})
+
+describe('buildPreInitiationPath', () => {
+  // Fit a shallow power law over synthetic daily history (enough points for the fit).
+  function syntheticFit() {
+    const pts: { date: string; price: number }[] = []
+    const t0 = Date.UTC(2015, 0, 1)
+    for (let i = 0; i < 4000; i++) {
+      const d = new Date(t0 + i * 86_400_000).toISOString().slice(0, 10)
+      pts.push({ date: d, price: 1000 * Math.pow(1.0005, i) })
+    }
+    return fitPowerLaw(pts, [0.5])
+  }
+
+  const input: DrawdownInput = {
+    preInitiationDate: '2026-01', ageAtPreInitiation: 65, initiationDate: '2028-01',
+    planningAge: 92, btcBalance: 2.1, retentionPct: 0, planningDiscountPct: 5,
+  }
+
+  it('returns one price per pre-initiation month, anchored to live spot and growing', () => {
+    const fit = syntheticFit()
+    const path = buildPreInitiationPath(input, fit, '2026-01-31', 60000)
+    expect(path).toHaveLength(24)
+    // Anchored near live spot (first step is one power-law month above spot).
+    expect(path[0]).toBeGreaterThan(60000)
+    // Monotonic growth along the (positive-beta) power-law trend.
+    for (let i = 1; i < path.length; i++) expect(path[i]!).toBeGreaterThan(path[i - 1]!)
+  })
+
+  it('scales with the live spot anchor', () => {
+    const fit = syntheticFit()
+    const a = buildPreInitiationPath(input, fit, '2026-01-31', 60000)
+    const b = buildPreInitiationPath(input, fit, '2026-01-31', 120000)
+    // Doubling the spot anchor doubles every projected price (same relative steps).
+    expect(b[23]! / a[23]!).toBeCloseTo(2, 6)
+  })
+
+  it('returns empty when there is no pre-initiation stage', () => {
+    const fit = syntheticFit()
+    const noStage = { ...input, initiationDate: '2026-01' } // same month as pre-initiation
+    expect(buildPreInitiationPath(noStage, fit, '2026-01-31', 60000)).toEqual([])
   })
 })

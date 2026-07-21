@@ -11,19 +11,12 @@
 import { computeMonthlyWithdrawal, arvaMonthlyRate } from './strategy.js'
 import { SATS_PER_BTC, MONTHS_PER_YEAR, type DrawdownInput, type ProjectionResult, type ProjectionRow, type ProjectionSummary, type PhaseInfo, type UserPhase, type CycleSignal, type ReviewLog } from './types.js'
 import { findEntry } from './review.js'
+import { deriveTimeline, monthsBetweenYm } from './timeline.js'
 
 /** Parse "YYYY-MM" into {year, month}. */
 function parseInitiation(date: string): { year: number; month: number } {
   const [y, m] = date.split('-').map(Number)
   return { year: y!, month: m! }
-}
-
-/** Months between two year-month pairs. */
-function monthsBetween(
-  y1: number, m1: number,
-  y2: number, m2: number,
-): number {
-  return (y2 - y1) * MONTHS_PER_YEAR + (m2 - m1)
 }
 
 /** Age as a fraction: age + months/12. */
@@ -39,34 +32,33 @@ function roundSats(btc: number): number {
 }
 
 /**
- * Infer the user phase from current date and input.
+ * Infer the user phase from the wall clock and the scenario timeline.
+ *
+ * The user is `ageAtPreInitiation` on `preInitiationDate`; their age advances by
+ * the elapsed pre-initiation months to `ageAtInitiation`. Phase is classified
+ * against the wall clock: before initiation = pre_drawdown, between initiation
+ * and planning age = active_drawdown, after = past_planning.
  */
 export function inferPhase(input: DrawdownInput): PhaseInfo {
   const now = new Date()
   const currentYear = now.getFullYear()
   const currentMonth = now.getMonth() + 1 // JS months 0-indexed
 
-  const init = parseInitiation(input.initiationDate)
-  const initYear = init.year
-  const initMonth = init.month
+  const tl = deriveTimeline(input)
 
-  // Birth date: user was currentAge at initiation, so:
-  // birthYear = initYear - currentAge, birthMonth = initMonth
-  const birthYear = initYear - input.currentAge
-  const birthMonth = initMonth
-
-  const monthsToInit = monthsBetween(currentYear, currentMonth, initYear, initMonth)
+  const monthsToInit = monthsBetweenYm(currentYear, currentMonth, tl.initiationYear, tl.initiationMonth)
   let phase: UserPhase
   if (monthsToInit > 0) {
     phase = 'pre_drawdown'
   } else {
-    const monthsToEnd = monthsBetween(currentYear, currentMonth,
-      birthYear + input.planningAge, birthMonth)
+    const monthsToEnd = monthsBetweenYm(currentYear, currentMonth, tl.planningYear, tl.planningMonth)
     phase = monthsToEnd <= 0 ? 'past_planning' : 'active_drawdown'
   }
 
-  const planningYear = birthYear + input.planningAge
-  const monthsRemaining = Math.max(0, monthsBetween(currentYear, currentMonth, planningYear, birthMonth))
+  // Months remaining in the drawdown measured FROM INITIATION — must match
+  // runDrawdown's horizon (drawdownMonths) so the phase readout agrees with the
+  // simulation the engine actually runs.
+  const monthsRemaining = tl.drawdownMonths
 
   return { phase, monthsToInitiation: monthsToInit, monthsRemaining, currentYear, currentMonth }
 }
@@ -90,12 +82,13 @@ export function runDrawdown(
   const phaseInfo = inferPhase(input)
   const init = parseInitiation(input.initiationDate)
 
-  // Birth date: user was currentAge at initiation
-  const birthYear = init.year - input.currentAge
-  const birthMonth = init.month
-  const planningYear = birthYear + input.planningAge
+  // Timeline from the two-stage model: birth year from preInitiationDate +
+  // ageAtPreInitiation, drawdown horizon = initiation → planningAge.
+  const tl = deriveTimeline(input)
+  const birthYear = tl.birthYear
+  const birthMonth = tl.birthMonth
 
-  const totalMonths = monthsBetween(init.year, init.month, planningYear, birthMonth)
+  const totalMonths = tl.drawdownMonths
   if (totalMonths <= 0) {
     return { rows: [], summary: emptySummary(input), warnings: ['Drawdown horizon is zero or negative months.'], phase: phaseInfo }
   }
@@ -228,7 +221,7 @@ export function runDrawdown(
   return { rows, summary, warnings, phase: phaseInfo }
 }
 
-/** Compute a reference ARVA target (for review display). */
+/** Compute a reference ARVA target (for review display). Coin-denominated, mirrors strategy.ts. */
 function computeArvaRef(
   startBtc: number,
   retentionTargetBtc: number,
@@ -236,10 +229,11 @@ function computeArvaRef(
   monthlyRate: number,
   remainingMonths: number,
 ): number {
-  const spendableFiat = Math.max(0, startBtc - retentionTargetBtc) * btcPrice
-  if (remainingMonths <= 0 || spendableFiat <= 0) return 0
+  void btcPrice // coin-denominated PMT — price does not enter the coin schedule
+  const spendableBtc = Math.max(0, startBtc - retentionTargetBtc)
+  if (remainingMonths <= 0 || spendableBtc <= 0) return 0
   const pmt = (pv: number, r: number, n: number) => (pv * r) / (1 - Math.pow(1 + r, -n))
-  return roundSats(pmt(spendableFiat, monthlyRate, remainingMonths) / btcPrice)
+  return roundSats(pmt(spendableBtc, monthlyRate, remainingMonths))
 }
 
 /** Empty summary for zero-horizon edge case. */

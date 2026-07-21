@@ -12,7 +12,8 @@ import { type DrawdownInput, type BacktestResult, type BacktestWindowResult, typ
 import { DEFAULT_CYCLE_CONFIG } from './types.js'
 import type { MeanReversionHistoryPoint, MeanReversionIndex } from '../services/bitcoin-card/types.js'
 import { selectHistoricalStarts } from './marketState.js'
-import { fitPowerLaw, impliedAnnualGrowth, type PowerLawFit } from './powerLaw.js'
+import { fitPowerLaw, impliedAnnualGrowth, monthlyLogStep, type PowerLawFit } from './powerLaw.js'
+import { deriveTimeline } from './timeline.js'
 
 /** Resample dated observations to one month-end point per calendar month. */
 export function resampleToMonthEnd(history: MeanReversionHistoryPoint[]): MeanReversionHistoryPoint[] {
@@ -66,6 +67,40 @@ function tryFitPowerLaw(history: MeanReversionHistoryPoint[]): PowerLawFit | nul
 }
 
 /**
+ * Build the PRE-INITIATION price path: live-spot-anchored power-law growth from
+ * the data's last observed month to the initiation date.
+ *
+ * The path is anchored to `spotPrice` (the live price at scenario-build time), so
+ * the projected stack value at initiation drifts with today's market until
+ * initiation passes. Each month steps along the fitted power-law trend
+ * (monthlyLogStep, exact on-band log steps). As real months elapse and the data
+ * cache updates, the anchored spot moves and the remaining power-law gap shrinks,
+ * so the projection converges to reality as initiation approaches.
+ *
+ * Returns one price per pre-initiation month (length = preInitiationMonths).
+ * Returns an empty array when there is no pre-initiation stage.
+ */
+export function buildPreInitiationPath(
+  input: DrawdownInput,
+  fit: PowerLawFit,
+  lastObservedDate: string,
+  spotPrice: number,
+): number[] {
+  const tl = deriveTimeline(input)
+  const n = tl.preInitiationMonths
+  if (n <= 0 || spotPrice <= 0) return []
+  const out: number[] = []
+  let price = spotPrice
+  let cursor = lastObservedDate.slice(0, 10)
+  for (let i = 0; i < n; i++) {
+    price *= Math.exp(monthlyLogStep(fit, cursor))
+    out.push(price)
+    cursor = new Date(Date.parse(cursor) + (365.25 / 12) * 86_400_000).toISOString().slice(0, 10)
+  }
+  return out
+}
+
+/**
  * Run a backtest over historical BMRI + price data.
  *
  * @param input           scenario inputs
@@ -96,7 +131,12 @@ export function runBacktest(
   // A window is defined by a start index in the history, where the liteIndex is within
   // [currentBmri - regimeBand, currentBmri + regimeBand].
   // The window runs from that index to the end of history (or until the planning horizon runs out).
-  const totalMonths = (input.planningAge - input.currentAge) * 12
+  // The drawdown horizon is initiation → planningAge (the pre-initiation stage is
+  // modelled separately: it only changes the user's age at initiation, not the coin
+  // amount, and its price projection is forward-looking so it is not part of these
+  // historical replays).
+  const tl = deriveTimeline(input)
+  const totalMonths = tl.drawdownMonths
   if (totalMonths <= 0) {
     warnings.push('Drawdown horizon is zero or negative months.')
     return { currentRegime, matchingWindows: 0, windows: [], summary: emptyBacktestSummary(), cycleConfig: config, warnings }
@@ -118,6 +158,16 @@ export function runBacktest(
     }
   }
   warnings.push(`Historical price paths are rebased to the current BTC price of $${Math.round(latest.price).toLocaleString('en-US')}; historical percentage moves are preserved.`)
+
+  // Pre-initiation stage disclosure: the drawdown replays begin at initiation
+  // (age rises by the deferred months), but the windows below do not include the
+  // forward-looking pre-initiation price projection — only the shortened horizon.
+  if (tl.preInitiationMonths > 0) {
+    warnings.push(
+      `Drawdown initiation is deferred ${tl.preInitiationMonths} months (age ${tl.ageAtInitiation.toFixed(1)} at initiation, planning age ${input.planningAge}): ` +
+      `the drawdown horizon is shortened to ${tl.drawdownMonths} months. The pre-initiation price projection is shown separately (forward-looking, anchored to live spot).`
+    )
+  }
 
   const matchedStarts = selectHistoricalStarts(history, regimeBand)
 

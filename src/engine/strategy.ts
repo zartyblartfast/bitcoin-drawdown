@@ -32,10 +32,24 @@ function roundSats(btc: number): number {
 /**
  * Compute the ARVA target withdrawal in BTC for one month.
  *
- * ARVA = PMT(spendableFiat, r_monthly, N_months) / btcPrice
+ * ARVA = PMT(spendableBtc, r_monthly, N_months)
  *
  * This is the "fair" monthly withdrawal that evenly depletes the spendable portion
- * of the BTC holding by the planning age, using the user's planning return assumption.
+ * of the BTC holding by the planning age, using the user's planning discount rate.
+ *
+ * The amortization is COIN-denominated: it amortizes the BTC balance directly, so
+ * the coin schedule is independent of the price path. Price volatility moves the
+ * month's FIAT income (recommendedBtc × price), not the coin schedule. (Previously
+ * this amortized the fiat balance — PMT(btc×price, r, N)/price — which on a rising
+ * path sold more coin early. With retentionPct = 0 the stack still reaches zero near
+ * the planning age by design: the annuity endgame rounds the final payments to zero
+ * sats, and the deferred pool pays paused-month coin back on top of later ARVA
+ * payments, pulling heavy-pause paths ~1-2y earlier than the neutral-signal 91.9.
+ * Verified 2026-07-21 against the real engine in spikes/001-arva-throttle.)
+ *
+ * @param btcPrice current BTC price in fiat — UNUSED by the coin PMT; retained in
+ *                 the signature for API compatibility with callers and the
+ *                 deferred-pool/multiplier layers.
  */
 export function computeArvaTarget(
   startBtc: number,
@@ -44,10 +58,10 @@ export function computeArvaTarget(
   monthlyRate: number,
   remainingMonths: number,
 ): number {
-  const spendableFiat = Math.max(0, startBtc - retentionTargetBtc) * btcPrice
-  if (remainingMonths <= 0 || spendableFiat <= 0) return 0
-  const monthlyFiat = pmt(spendableFiat, monthlyRate, remainingMonths)
-  return roundSats(monthlyFiat / btcPrice)
+  void btcPrice // coin-denominated PMT — price does not enter the coin schedule
+  const spendableBtc = Math.max(0, startBtc - retentionTargetBtc)
+  if (remainingMonths <= 0 || spendableBtc <= 0) return 0
+  return roundSats(pmt(spendableBtc, monthlyRate, remainingMonths))
 }
 
 /** Parameters for one month's withdrawal computation. */

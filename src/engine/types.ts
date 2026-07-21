@@ -57,13 +57,21 @@ export interface CycleSignal {
 // ── User input ──
 
 export interface DrawdownInput {
-  /** Current age of the user (e.g., 65). */
-  currentAge: number
-  /** Month and year when drawdown begins, "YYYY-MM" (e.g., "2026-06"). */
+  /**
+   * Month and year the user's declared age + BTC balance are "as of", "YYYY-MM"
+   * (e.g., "2026-06"). This anchors the PRE-INITIATION stage: the stack rides a
+   * price projection from here to initiationDate, and the user's age advances by
+   * the elapsed months. When the user's real position changes, they update
+   * btcBalance and/or this date.
+   */
+  preInitiationDate: string
+  /** User's age (years) on preInitiationDate (e.g., 65). */
+  ageAtPreInitiation: number
+  /** Month and year when drawdowns begin, "YYYY-MM" (e.g., "2028-06"). */
   initiationDate: string
   /** Planning horizon end age. Withdrawals aim to finish by this age inclusive. */
   planningAge: number
-  /** Current Bitcoin holding in BTC (user keeps updated). */
+  /** Bitcoin holding in BTC as of preInitiationDate (user keeps updated). */
   btcBalance: number
   /** Percentage of initial BTC to retain by planning age (0-100). 0 = full depletion. */
   retentionPct: number
@@ -89,7 +97,7 @@ export interface PhaseInfo {
   phase: UserPhase
   /** Months until drawdown begins (negative if already started). */
   monthsToInitiation: number
-  /** Months remaining in the drawdown (0 if past planning age). */
+  /** Months remaining in the drawdown, measured from initiation (matches runDrawdown's horizon). */
   monthsRemaining: number
   /** Calendar year-month pair, e.g. {year: 2026, month: 6}. */
   currentYear: number

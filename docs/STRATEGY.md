@@ -20,11 +20,19 @@ bears for future growth.
 **Layer 1 — ARVA (Amortized Real Value Annuity).**
 Each month, compute the "fair" withdrawal that evenly depletes the *spendable* BTC
 (`balance − retention floor`) by the planning age, using a finance PMT at the user's
-`planningDiscountPct` discount rate, divided by current BTC price. Recalculated every
-month, so it self-corrects to the actual remaining balance and price.
+`planningDiscountPct` discount rate. Recalculated every month, so it self-corrects
+to the actual remaining balance.
 
-`ARVA_btc = PMT(spendableFiat, monthlyRate, remainingMonths) / btcPrice`
-where `spendableFiat = (startBtc − retentionTargetBtc) × btcPrice`.
+`ARVA_btc = PMT(spendableBtc, monthlyRate, remainingMonths)`
+where `spendableBtc = startBtc − retentionTargetBtc`.
+
+The amortization is **coin-denominated**: the PMT runs on the BTC balance, so the
+coin schedule is independent of the price path — price volatility moves the month's
+*fiat income* (`ARVA_btc × price`), not the coin schedule. With `retentionPct = 0`
+the stack reaches zero exactly at the planning age (annuity endgame), minus sats
+rounding. (An earlier version amortized the *fiat* balance —
+`PMT(btc×price, r, N)/price` — which sold more coin as price rose and drained the
+stack a further ~10-18 months early on top of the deferred-pool effect below.)
 
 **Layer 2 — BMRI cycle multiplier.**
 Scale the monthly ARVA target by a BMRI-keyed multiplier (the `bmriMultiplierMap`
@@ -52,6 +60,11 @@ floored run ends at exactly `finalBTC = retentionPct%`.
 
 With `retentionPct = 0` (no floor), ARVA depletes *on target* — e.g. age 91 against a
 planning age of 92 — which is the amortization working correctly, not a failure.
+Two mechanics land it a little ahead of the exact planning age: (1) the annuity
+endgame rounds the final payments to zero sats a few months early, and (2) the
+deferred pool pays paused-month coin back *on top of* later ARVA payments, so
+heavy-pause paths pull depletion forward ~1-2 years further. Both are coin-schedule
+effects, independent of the price path.
 
 **Report these instead of `survives`:**
 - Income adequacy: average + minimum monthly income, and the income *trajectory*.
@@ -77,9 +90,10 @@ planning age of 92 — which is the amortization working correctly, not a failur
 > price call. (Field was previously named `planningReturnPct`, which misleadingly read
 > as a return forecast; renamed to `planningDiscountPct` for exactly this reason.)
 
-ARVA spends roughly `spendableBTC / N` in **coin terms** each month, so coin
-withdrawals shrink as the stack depletes. Whether USD income rises or falls depends
-entirely on how fast price climbs relative to the planning-return assumption:
+ARVA spends roughly `spendableBTC / N` in **coin terms** each month (exactly that at
+0% discount; a PMT-shaped rising coin schedule at positive discount), so coin
+withdrawals track the remaining stack. Whether USD income rises or falls depends
+entirely on how fast price climbs relative to the planning-discount assumption:
 
 | Relationship | USD income trajectory | When it happens |
 |--------------|----------------------|-----------------|
@@ -175,3 +189,37 @@ day-level modeling anywhere in the pipeline.
   (`age + months/12`) is cosmetic/reporting only and never drives the loop; BTC rounds
   to sats (8 dp) and USD amounts are continuous. None of these represent a partial
   month of simulation.
+
+## 9. Two-stage timeline: pre-initiation → drawdown
+
+The scenario models a **pre-initiation stage** before drawdowns begin, so a user can
+say "I'm 65 now with 2.1 BTC but won't start drawdowns for 2 years" and have the wait
+period actually change the projection.
+
+**Inputs (`DrawdownInput`):**
+- `preInitiationDate` (`YYYY-MM`) + `ageAtPreInitiation` — the date the declared age
+  and BTC balance are "as of". When the user's real position changes (they add BTC),
+  they edit `btcBalance` and/or this date; there is no contribution schedule.
+- `initiationDate` (`YYYY-MM`) — when drawdowns begin.
+- `planningAge` — unchanged.
+
+**Derived (`timeline.ts deriveTimeline`):**
+- `preInitiationMonths` = months from preInitiationDate to initiationDate (≥ 0).
+- `ageAtInitiation` = ageAtPreInitiation + preInitiationMonths/12.
+- `drawdownMonths` = months from initiationDate to the month the user reaches
+  planningAge. This is the horizon `runDrawdown` simulates — deferring initiation
+  **shortens** it and **raises** age at initiation (previously the horizon was fixed
+  at `(planningAge − currentAge)·12`, so the initiation date was inert).
+
+**Pre-initiation price projection (`backtest.ts buildPreInitiationPath`):** the
+untouched stack rides a power-law growth path **anchored to the live spot price**,
+one step per pre-initiation month, to the initiation date. The projected stack value
+at initiation therefore drifts with today's market until initiation passes; as real
+months elapse the anchored spot updates and the remaining power-law gap shrinks, so
+the projection converges to reality. Price movement changes the stack's *fiat value*
+at initiation, never its *coin amount*.
+
+**Separation of concerns:** the backtest historical windows replay only the
+**drawdown stage** over the shortened horizon. The forward-looking pre-initiation
+projection is shown separately in the UI (a derived readout), not fused into the
+historical replays. `runDrawdown`'s core loop is unchanged.

@@ -19,6 +19,7 @@ import { computeCycleSignal, regimeFromBmri } from './cycleSignal.ts'
 import { DEFAULT_CYCLE_CONFIG } from './types.ts'
 import type { CycleConfig, DrawdownInput, CycleSignal } from './types.ts'
 import { fitPowerLaw, trendPriceAt, monthlyLogStep, impliedAnnualGrowth, type PowerLawFit } from './powerLaw.ts'
+import { deriveTimeline } from './timeline.ts'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const CSV_PATH = resolve(__dirname, '../../data/bmri_history.csv')
@@ -58,16 +59,17 @@ function toMonthly(daily: DailyPoint[]): MonthPoint[] {
 function runScenario(
   monthly: MonthPoint[],
   startIdx: number,
-  baseInput: Omit<DrawdownInput, 'initiationDate'>,
+  baseInput: Omit<DrawdownInput, 'initiationDate' | 'preInitiationDate'>,
   config: CycleConfig,
 ) {
   const start = monthly[startIdx]
   if (!start) return null
   const init = start.ym // "YYYY-MM"
-  const input: DrawdownInput = { ...baseInput, initiationDate: init }
+  // Historical replay with NO pre-initiation stage: preInitiationDate = initiation.
+  const input: DrawdownInput = { ...baseInput, preInitiationDate: init, initiationDate: init }
 
-  // Horizon in months = (planningAge - currentAge) * 12
-  const horizon = (baseInput.planningAge - baseInput.currentAge) * 12
+  // Drawdown horizon from the two-stage timeline (initiation → planningAge).
+  const horizon = deriveTimeline(input).drawdownMonths
   const slice = monthly.slice(startIdx, startIdx + horizon)
   if (slice.length < horizon) return null // not enough forward data
 
@@ -147,7 +149,7 @@ function fmt(n: number, dp = 0): string {
   return n.toLocaleString('en-US', { minimumFractionDigits: dp, maximumFractionDigits: dp })
 }
 
-function reportConfig(label: string, config: CycleConfig, monthly: MonthPoint[], baseInput: Omit<DrawdownInput, 'initiationDate'>, startYms: string[]) {
+function reportConfig(label: string, config: CycleConfig, monthly: MonthPoint[], baseInput: Omit<DrawdownInput, 'initiationDate' | 'preInitiationDate'>, startYms: string[]) {
   console.log(`\n=== ${label} ===`)
   console.log('start    regime       surv  months  pause/long  avgInc/mo  minInc  maxInc   cvUSD  cvBTC  mom%  finalBTC')
   const summaries: ReturnType<typeof runScenario>[] = []
@@ -155,7 +157,7 @@ function reportConfig(label: string, config: CycleConfig, monthly: MonthPoint[],
     const idx = monthly.findIndex(m => m.ym === ym)
     if (idx < 0) { console.log(`${ym}  (not in data)`); continue }
     const r = runScenario(monthly, idx, baseInput, config)
-    if (!r) { console.log(`${ym}  (insufficient forward data for full ${(baseInput.planningAge - baseInput.currentAge)}y horizon)`); continue }
+    if (!r) { console.log(`${ym}  (insufficient forward data for full ${(baseInput.planningAge - baseInput.ageAtPreInitiation)}y horizon)`); continue }
     summaries.push(r)
     console.log(
       `${r.startYm}  ${r.startRegime.padEnd(11)}  ${r.survives ? 'YES ' : 'NO  '}  ` +
@@ -263,7 +265,7 @@ function buildPowerLawPath(monthly: MonthPoint[], months: number, fit: PowerLawF
 }
 
 /** Report a single long-horizon power-law run for one config + band. */
-function reportPowerLaw(label: string, config: CycleConfig, path: MonthPoint[], baseInput: Omit<DrawdownInput, 'initiationDate'>, band: number) {
+function reportPowerLaw(label: string, config: CycleConfig, path: MonthPoint[], baseInput: Omit<DrawdownInput, 'initiationDate' | 'preInitiationDate'>, band: number) {
   const r = runScenario(path, 0, baseInput, config)
   if (!r) { console.log(`${label} @ p${(band * 100).toFixed(0)}: insufficient path length`); return }
   console.log(
@@ -275,7 +277,7 @@ function reportPowerLaw(label: string, config: CycleConfig, path: MonthPoint[], 
 }
 
 /** Report a single long-horizon synthetic run for one config + forward CAGR. */
-function reportStitched(label: string, config: CycleConfig, path: MonthPoint[], baseInput: Omit<DrawdownInput, 'initiationDate'>, fwdCagr: number) {
+function reportStitched(label: string, config: CycleConfig, path: MonthPoint[], baseInput: Omit<DrawdownInput, 'initiationDate' | 'preInitiationDate'>, fwdCagr: number) {
   const r = runScenario(path, 0, baseInput, config)
   if (!r) { console.log(`${label} @ ${(fwdCagr * 100).toFixed(0)}% CAGR: insufficient path length`); return }
   console.log(
@@ -298,8 +300,8 @@ console.log(`Loaded ${daily.length} daily rows -> ${monthly.length} monthly poin
 // data: an 8-year plan (e.g. age 84 -> 92). This still spans a full bull/bear cycle
 // from most start points and lets us see the ARVA + BMRI modulation under real cycles.
 // (Longer 27y horizons require synthetic cycle-stitching or bootstrap — a later step.)
-const baseInput: Omit<DrawdownInput, 'initiationDate'> = {
-  currentAge: 84,
+const baseInput: Omit<DrawdownInput, 'initiationDate' | 'preInitiationDate'> = {
+  ageAtPreInitiation: 84,
   planningAge: 92,         // 8-year horizon = 96 months, fits the data
   btcBalance: 1.0,
   retentionPct: 10,
@@ -355,10 +357,11 @@ reportConfig('ASYMMETRIC (play-safe-bottom)', asymmetric, monthly, baseInput, st
 // assumptions (pessimistic -> optimistic) so the result isn't hostage to one rosy trend.
 console.log('\n=== LONG-HORIZON (synthetic cycle-stitched, full 65->92 = 27y) ===')
 console.log('Method: real cycle shapes + real BMRI re-laid on an explicit forward CAGR.')
-const longInput: Omit<DrawdownInput, 'initiationDate'> = {
-  currentAge: 65, planningAge: 92, btcBalance: 1.0, retentionPct: 10, planningDiscountPct: 15,
+const longInput: Omit<DrawdownInput, 'initiationDate' | 'preInitiationDate'> = {
+  ageAtPreInitiation: 65, planningAge: 92, btcBalance: 1.0, retentionPct: 10, planningDiscountPct: 15,
 }
-const horizonMonths = (longInput.planningAge - longInput.currentAge) * 12
+// Historical replay with no pre-initiation stage: horizon = planningAge − ageAtPreInitiation.
+const horizonMonths = (longInput.planningAge - longInput.ageAtPreInitiation) * 12
 const histCagr = (() => {
   const first = monthly[0]!.price, last = monthly[monthly.length - 1]!.price
   const years = monthly.length / 12

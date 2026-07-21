@@ -25,7 +25,7 @@ const peakSignal: CycleSignal = {
 describe('arvaMonthlyRate', () => {
   it('converts 30% annual to monthly', () => {
     const input: DrawdownInput = {
-      currentAge: 65, initiationDate: '2026-06', planningAge: 92,
+      preInitiationDate: '2026-06', ageAtPreInitiation: 65, initiationDate: '2026-06', planningAge: 92,
       btcBalance: 5, retentionPct: 0, planningDiscountPct: 30,
     }
     const r = arvaMonthlyRate(input)
@@ -35,7 +35,7 @@ describe('arvaMonthlyRate', () => {
 
   it('converts 0% annual to 0 monthly', () => {
     const input: DrawdownInput = {
-      currentAge: 65, initiationDate: '2026-06', planningAge: 92,
+      preInitiationDate: '2026-06', ageAtPreInitiation: 65, initiationDate: '2026-06', planningAge: 92,
       btcBalance: 5, retentionPct: 0, planningDiscountPct: 0,
     }
     expect(arvaMonthlyRate(input)).toBe(0)
@@ -43,18 +43,34 @@ describe('arvaMonthlyRate', () => {
 })
 
 describe('computeArvaTarget', () => {
-  it('evenly splits remaining spendable BTC across months at 0% return', () => {
-    // 5 BTC, 0% retention, $60k price, 300 months remaining
-    // spendable fiat = 5 * 60k = 300k, / 300 months = $1k/month = 0.01666667 BTC
+  it('evenly splits remaining spendable BTC across months at 0% discount', () => {
+    // 5 BTC, 0% retention, 300 months remaining → 5/300 = 0.01666667 BTC/month.
+    // Coin-denominated: the result is independent of the price passed in.
     const target = computeArvaTarget(5, 0, 60000, 0, 300)
     expect(target).toBeCloseTo(0.01666667, 5)
   })
 
+  it('is independent of BTC price (coin-denominated PMT)', () => {
+    // Same balance/rate/months at wildly different prices must give the SAME
+    // coin schedule — price moves fiat income, not the coin amortization.
+    const r = Math.pow(1.05, 1 / 12) - 1 // 5% annual → monthly
+    const a = computeArvaTarget(5, 0, 20_000, r, 300)
+    const b = computeArvaTarget(5, 0, 250_000, r, 300)
+    expect(a).toBe(b)
+    expect(a).toBeGreaterThan(0)
+  })
+
+  it('matches the coin PMT formula at a non-zero discount rate', () => {
+    const r = Math.pow(1.05, 1 / 12) - 1
+    const target = computeArvaTarget(5, 0, 60000, r, 300)
+    const expected = (5 * r) / (1 - Math.pow(1 + r, -300)) // PMT(btc, r, N)
+    expect(target).toBeCloseTo(expected, 6)
+  })
+
   it('respects retention target', () => {
-    // 10 BTC, 80% retention, so spendable = 2 BTC
-    // 2 BTC * $60k = $120k, / 240 months = $500/month
+    // 10 BTC, 80% retention, so spendable = 2 BTC → 2/240 = 0.00833333 BTC/month.
     const target = computeArvaTarget(10, 8, 60000, 0, 240)
-    expect(target).toBeCloseTo(0.00833333, 5) // $500 / $60k
+    expect(target).toBeCloseTo(0.00833333, 5)
   })
 
   it('returns 0 when no months remain', () => {
