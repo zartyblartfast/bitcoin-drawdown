@@ -3,8 +3,15 @@ export * from './types.js'
 export { computeCycleSignal, regimeFromBmri, regimeFromRiskBand, buildCycleSignalsFromHistory, getSignalForMonth } from './cycleSignal.js'
 export { computeMonthlyWithdrawal, computeArvaTarget, arvaMonthlyRate } from './strategy.js'
 export { runDrawdown, inferPhase, horizonMonths } from './simulator.js'
-export { runBacktest, resampleToMonthEnd, rebasePricePath } from './backtest.js'
+export { deriveTimeline, parseYearMonth, monthsBetweenYm, type Timeline } from './timeline.js'
+export { runBacktest, resampleToMonthEnd, rebasePricePath, extendWithPowerLaw, buildPreInitiationPath } from './backtest.js'
 export { marketStateAt, selectHistoricalStarts } from './marketState.js'
 export { buildFanSeries, buildFanTooltipRows, buildWindowSeries, type FanPoint, type FanTooltipRow } from './fanChart.js'
 export { fitPowerLaw, trendPriceAt, impliedAnnualGrowth, monthlyLogStep } from './powerLaw.js'
 export { loadReviewLog, saveReviewLog, upsertEntry, deleteEntry, findEntry, emptyLog } from './review.js'
+export {
+  loadConfig, saveConfig, clearConfig, validateConfig,
+  exportConfigJson, importConfigJson,
+  DEFAULT_PERSISTED_CONFIG, CURRENT_CONFIG_VERSION,
+  type PersistedConfig, type ConfigValidation, type ImportResult,
+} from './config.js'

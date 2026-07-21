@@ -1,7 +1,10 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import {
   runBacktest, inferPhase, loadReviewLog, saveReviewLog, upsertEntry, buildFanSeries,
-  buildFanTooltipRows, buildWindowSeries,
+  buildFanTooltipRows, buildWindowSeries, deriveTimeline, buildPreInitiationPath,
+  resampleToMonthEnd, fitPowerLaw,
+  loadConfig, saveConfig, clearConfig, exportConfigJson, importConfigJson,
+  DEFAULT_PERSISTED_CONFIG,
   DEFAULT_CYCLE_CONFIG, type DrawdownInput, type BacktestResult, type BacktestWindowResult, type PhaseInfo,
   type ReviewLog, type ReviewEntry,
 } from './engine'
@@ -11,14 +14,8 @@ import {
 import { getMeanReversionIndex, getPrice } from './services/bitcoin-card'
 import type { MeanReversionIndex } from './services/bitcoin-card/types.js'
 
-const DEFAULT_INPUT: DrawdownInput = {
-  currentAge: 65,
-  initiationDate: '2026-06',
-  planningAge: 92,
-  btcBalance: 4.2,
-  retentionPct: 0,
-  planningDiscountPct: 5,
-}
+const DEFAULT_INPUT: DrawdownInput = DEFAULT_PERSISTED_CONFIG.input
+const DEFAULT_INFLATION_PCT = DEFAULT_PERSISTED_CONFIG.inflationPct
 
 function fmt$(n: number): string {
   return `$${n.toLocaleString(undefined, { maximumFractionDigits: 0 })}`
@@ -29,11 +26,16 @@ function btc(n: number): string {
 }
 
 export default function App() {
-  const [input, setInput] = useState<DrawdownInput>(DEFAULT_INPUT)
+  // Restore the saved scenario once at startup (localStorage); fall back to
+  // defaults when nothing is stored or the stored entry is corrupt.
+  const [initialConfig] = useState(() => loadConfig())
+  const [input, setInput] = useState<DrawdownInput>(() => initialConfig?.input ?? DEFAULT_INPUT)
   // Assumed fiat inflation, %/yr. Display-only: deflates the nominal
   // (path-price) income chart to initiation-year purchasing power. Not part of
   // DrawdownInput — it does not affect the withdrawal math.
-  const [inflationPct, setInflationPct] = useState(5)
+  const [inflationPct, setInflationPct] = useState(() => initialConfig?.inflationPct ?? DEFAULT_INFLATION_PCT)
+  const [configMessage, setConfigMessage] = useState<string | null>(null)
+  const importFileRef = useRef<HTMLInputElement>(null)
   const [bmriData, setBmriData] = useState<MeanReversionIndex | null>(null)
   const [spotPrice, setSpotPrice] = useState<number | null>(null)
   const [loading, setLoading] = useState(false)
@@ -42,6 +44,12 @@ export default function App() {
   const [reviewLog, setReviewLog] = useState<ReviewLog>(() => loadReviewLog())
   const [phase, setPhase] = useState<PhaseInfo>(() => inferPhase(input))
   const [tab, setTab] = useState<'windows' | 'backtest' | 'review'>('backtest')
+
+  // Autosave the scenario to localStorage on every change. This is the
+  // same-browser store; cross-device restore uses the JSON export below.
+  useEffect(() => {
+    saveConfig({ version: DEFAULT_PERSISTED_CONFIG.version, input, inflationPct })
+  }, [input, inflationPct])
 
   useEffect(() => {
     setLoading(true)
@@ -64,6 +72,26 @@ export default function App() {
     setBacktest(result)
   }, [input, bmriData])
 
+  // Two-stage timeline + pre-initiation projection (forward-looking, anchored to
+  // live spot). Derived, not simulated: the stack's coin amount is unchanged by
+  // price movement; only its projected fiat value at initiation moves.
+  const timeline = deriveTimeline(input)
+  const preInitiation = (() => {
+    if (!bmriData || !spotPrice || timeline.preInitiationMonths <= 0) return null
+    const monthly = resampleToMonthEnd(bmriData.history)
+    if (monthly.length === 0) return null
+    let fit
+    try {
+      fit = fitPowerLaw(bmriData.history.map(p => ({ date: p.date, price: p.price })), [0.5])
+    } catch {
+      return null
+    }
+    const lastDate = monthly[monthly.length - 1]!.date
+    const path = buildPreInitiationPath(input, fit, lastDate, spotPrice)
+    const priceAtInitiation = path.length > 0 ? path[path.length - 1]! : spotPrice
+    return { months: timeline.preInitiationMonths, priceAtInitiation, stackFiatAtInitiation: priceAtInitiation * input.btcBalance }
+  })()
+
   const set = <K extends keyof DrawdownInput>(key: K, value: DrawdownInput[K]) =>
     setInput(prev => ({ ...prev, [key]: value }))
 
@@ -71,6 +99,42 @@ export default function App() {
     const updated = upsertEntry(reviewLog, entry)
     setReviewLog(updated)
     saveReviewLog(updated)
+  }
+
+  // Download the current scenario as a pretty-printed JSON file — the
+  // portable cross-device form (VPS and laptop have separate localStorage).
+  const handleExport = () => {
+    const json = exportConfigJson({ version: DEFAULT_PERSISTED_CONFIG.version, input, inflationPct })
+    const blob = new Blob([json], { type: 'application/json' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = 'bitcoin-drawdown-config.json'
+    a.click()
+    URL.revokeObjectURL(url)
+    setConfigMessage('Config exported — copy the file to your other device and Import it there.')
+  }
+
+  // Import a previously exported JSON file. Invalid files never touch the
+  // live scenario; all problems are shown inline.
+  const handleImportFile = async (file: File) => {
+    const text = await file.text()
+    const result = importConfigJson(text)
+    if (!result.config) {
+      setConfigMessage(`Import failed: ${result.errors.join('; ')}`)
+      return
+    }
+    setInput(result.config.input)
+    setInflationPct(result.config.inflationPct)
+    setConfigMessage(`Imported config from ${file.name}.`)
+  }
+
+  // Drop the saved scenario and return every field to the app defaults.
+  const handleReset = () => {
+    clearConfig()
+    setInput(DEFAULT_INPUT)
+    setInflationPct(DEFAULT_INFLATION_PCT)
+    setConfigMessage('Config reset to defaults.')
   }
 
   return (
@@ -102,15 +166,60 @@ export default function App() {
 
       <section className="mb-6 bg-card-soft rounded-lg border border-border p-4">
         <h2 className="text-sm font-semibold text-slate-200 mb-3">Scenario</h2>
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-7">
-          <NumField label="Current age" value={input.currentAge} onChange={v => set('currentAge', v)} />
-          <TextField label="Initiation (YYYY-MM)" value={input.initiationDate} onChange={v => set('initiationDate', v)} />
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-8">
+          <TextField label="Position as-of (YYYY-MM)" value={input.preInitiationDate} onChange={v => set('preInitiationDate', v)} />
+          <NumField label="Age at that date" value={input.ageAtPreInitiation} onChange={v => set('ageAtPreInitiation', v)} />
+          <DecimalField label="BTC balance" value={input.btcBalance} onChange={v => set('btcBalance', v)} />
+          <TextField label="Drawdown starts (YYYY-MM)" value={input.initiationDate} onChange={v => set('initiationDate', v)} />
           <NumField label="Planning age" value={input.planningAge} onChange={v => set('planningAge', v)} />
-          <DecimalField label="Initial BTC balance" value={input.btcBalance} onChange={v => set('btcBalance', v)} />
           <NumField label="Retention %" value={input.retentionPct} onChange={v => set('retentionPct', v)} />
           <NumField label="Planning discount rate %" value={input.planningDiscountPct} onChange={v => set('planningDiscountPct', v)} />
-          <NumField label="Assumed inflation %" value={inflationPct} onChange={setInflationPct} />
+          <DecimalField label="Assumed inflation %" value={inflationPct} onChange={setInflationPct} />
         </div>
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <span className="text-xs text-muted">Scenario auto-saves in this browser.</span>
+          <button onClick={handleExport}
+            className="px-2 py-1 text-xs rounded border border-border text-muted hover:text-slate-200 hover:border-accent transition-colors">
+            Export JSON
+          </button>
+          <button onClick={() => importFileRef.current?.click()}
+            className="px-2 py-1 text-xs rounded border border-border text-muted hover:text-slate-200 hover:border-accent transition-colors">
+            Import JSON
+          </button>
+          <button onClick={handleReset}
+            className="px-2 py-1 text-xs rounded border border-border text-muted hover:text-slate-200 hover:border-danger transition-colors">
+            Reset to defaults
+          </button>
+          <input
+            ref={importFileRef}
+            type="file"
+            accept="application/json,.json"
+            className="hidden"
+            onChange={e => {
+              const file = e.target.files?.[0]
+              if (file) void handleImportFile(file)
+              e.target.value = '' // allow re-importing the same file
+            }}
+          />
+        </div>
+        {configMessage && (
+          <p className="text-xs text-accent-soft mt-2">{configMessage}</p>
+        )}
+        {timeline.preInitiationMonths > 0 && (
+          <p className="text-xs text-muted mt-3">
+            Pre-initiation: {timeline.preInitiationMonths} months from {input.preInitiationDate} to {input.initiationDate} — you are{' '}
+            {timeline.ageAtInitiation.toFixed(1)} when drawdowns begin, then {timeline.drawdownMonths} months to age {input.planningAge}.
+            {preInitiation ? (
+              <>
+                {' '}Projected stack at initiation: <span className="text-slate-200 tabular-nums">{fmt$(preInitiation.stackFiatAtInitiation)}</span>
+                {' '}({fmt$(preInitiation.priceAtInitiation)}/BTC, power-law from live spot — drifts with today's market until initiation).
+              </>
+            ) : (
+              <> Price projection to initiation unavailable (no spot/data).</>
+            )}
+            {' '}The historical windows below replay only the drawdown stage over this shortened horizon.
+          </p>
+        )}
       </section>
 
       <section className="mb-6">
@@ -154,6 +263,13 @@ function NumField({ label, value, onChange }: { label: string; value: number; on
 
 function DecimalField({ label, value, onChange }: { label: string; value: number; onChange: (v: number) => void }) {
   const [draft, setDraft] = useState(String(value))
+  // Re-sync when the value changes EXTERNALLY (config import / reset-to-defaults).
+  // Comparing Number(draft) to value instead of stringifying blindly avoids
+  // clobbering in-progress typing like "4." (parses to 4 === value → untouched),
+  // while a genuine external change (draft "9", incoming 4.2) is picked up.
+  useEffect(() => {
+    setDraft(prev => (Number(prev) !== value ? String(value) : prev))
+  }, [value])
   return (
     <label className="flex flex-col gap-1">
       <span className="text-xs text-muted">{label}</span>
@@ -220,10 +336,10 @@ function BacktestView({ result, planningAge, initiationDate }: { result: Backtes
           <h3 className="text-sm font-semibold text-slate-200 mb-1">Stack exhausted at age (across windows)</h3>
           <p className="text-xs text-muted tabular-nums">{s.depletionAges.join(', ')}</p>
           <p className="text-xs text-muted mt-1">
-            With retention 0%, ARVA is designed to amortize the stack to zero by the planning age — reaching
-            zero near the target is the plan working, not failing. Amber = exhausted within 12 months of the
-            planning age (on-target amortization, incl. the ARVA endgame rounding); red = exhausted materially
-            early (real shortfall).
+            With retention 0%, the coin-denominated ARVA is designed to amortize the stack to zero by the
+            planning age — reaching zero near the target is the plan working, not failing. Amber = exhausted
+            within 12 months of the planning age (on-target amortization: the annuity endgame rounding plus
+            deferred-pool payback of paused months); red = exhausted materially early (real shortfall).
           </p>
         </div>
       )}
@@ -270,14 +386,14 @@ function BacktestView({ result, planningAge, initiationDate }: { result: Backtes
 type WindowOutcome = 'intact' | 'on_target' | 'early'
 
 /**
- * On-target margin, in months. With retention 0% every window is DESIGNED to hit
- * zero at the plan age, but the ARVA endgame rounds the final payments to zero
- * sats a little early — the documented 5%-discount baseline lands 10-18 months
- * short, while aggressive dials (10-15%) land 20-44 months short. 12 months
- * covers the designed landing without masking front-loaded shortfalls; the old
- * 2-year margin treated 15%-style early exhaustion as "on-target". The engine's
- * own survives/onTarget semantics (simulator.ts, >= planningAge) are unchanged —
- * this is purely the UI bucket label.
+ * On-target margin, in months. With retention 0% the coin-denominated ARVA is
+ * DESIGNED to reach zero at the plan age. It lands a little ahead for two reasons:
+ * the annuity endgame rounds the final payments to zero sats a few months early,
+ * and the deferred pool pays paused-month coin back on top of later ARVA payments
+ * (heavy-pause paths land up to ~1-2y early). 12 months covers the designed landing
+ * without masking real shortfalls; the old 2-year margin treated genuinely early
+ * exhaustion as "on-target". The engine's own survives/onTarget semantics
+ * (simulator.ts, >= planningAge) are unchanged — this is purely the UI bucket label.
  */
 const ON_TARGET_MARGIN_MONTHS = 12
 
