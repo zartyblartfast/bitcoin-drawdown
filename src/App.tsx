@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import {
   runBacktest, inferPhase, loadReviewLog, saveReviewLog, upsertEntry, buildFanSeries,
+  buildFanTooltipRows, buildWindowSeries,
   DEFAULT_CYCLE_CONFIG, type DrawdownInput, type BacktestResult, type BacktestWindowResult, type PhaseInfo,
   type ReviewLog, type ReviewEntry,
 } from './engine'
@@ -124,7 +125,7 @@ export default function App() {
           ))}
         </div>
 
-        {tab === 'backtest' && backtest && <BacktestView result={backtest} planningAge={input.planningAge} />}
+        {tab === 'backtest' && backtest && <BacktestView result={backtest} planningAge={input.planningAge} initiationDate={input.initiationDate} />}
         {tab === 'windows' && backtest && backtest.windows.length > 0 && (
           <WindowsView backtest={backtest} planningAge={input.planningAge} initiationDate={input.initiationDate} inflationPct={inflationPct} />
         )}
@@ -185,7 +186,7 @@ function TextField({ label, value, onChange }: { label: string; value: string; o
   )
 }
 
-function BacktestView({ result, planningAge }: { result: BacktestResult; planningAge: number }) {
+function BacktestView({ result, planningAge, initiationDate }: { result: BacktestResult; planningAge: number; initiationDate: string }) {
   const s = result.summary
   const comparison = currentPriceComparison(result)
   const onTargetCount = result.windows.filter(w => classifyWindow(w, planningAge) === 'on_target').length
@@ -194,7 +195,12 @@ function BacktestView({ result, planningAge }: { result: BacktestResult; plannin
   return (
     <div className="space-y-6">
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-        <Card label="Stack lasts to plan age" value={`${intactCount}/${result.windows.length}`}
+        {/* Count non-early (intact + on-target) as success, matching the table's
+            outcome column: with retention 0% every window is DESIGNED to hit zero
+            at the plan age, so "intact only" would always read 0/N and treat
+            on-target amortization as failure. */}
+        <Card label="Stack lasts to plan age" value={`${intactCount + onTargetCount}/${result.windows.length}`}
+          title="Counts windows not exhausted early (intact + on-target amortization)"
           tone={earlyCount > 0 ? 'danger' : 'success'} />
         <Card label="Avg monthly @ current price" value={fmt$(comparison.avg)} />
         <Card label="Min monthly @ current price" value={fmt$(comparison.min)} />
@@ -215,10 +221,15 @@ function BacktestView({ result, planningAge }: { result: BacktestResult; plannin
           <p className="text-xs text-muted tabular-nums">{s.depletionAges.join(', ')}</p>
           <p className="text-xs text-muted mt-1">
             With retention 0%, ARVA is designed to amortize the stack to zero by the planning age — reaching
-            zero near the target is the plan working, not failing. Amber = exhausted within 2y of the planning
-            age (on-target amortization); red = exhausted materially early (real shortfall).
+            zero near the target is the plan working, not failing. Amber = exhausted within 12 months of the
+            planning age (on-target amortization, incl. the ARVA endgame rounding); red = exhausted materially
+            early (real shortfall).
           </p>
         </div>
+      )}
+
+      {result.windows.length > 0 && (
+        <WindowTrajectoriesChart windows={result.windows} initiationDate={initiationDate} />
       )}
 
       <div className="overflow-x-auto">
@@ -255,13 +266,25 @@ function BacktestView({ result, planningAge }: { result: BacktestResult; plannin
   )
 }
 
-/** Outcome classification: intact (stack > 0 at plan age), on-target (hit 0 within 2y of plan age), early. */
+/** Outcome classification: intact (stack > 0 at plan age), on-target (hit 0 within 12mo of plan age), early. */
 type WindowOutcome = 'intact' | 'on_target' | 'early'
+
+/**
+ * On-target margin, in months. With retention 0% every window is DESIGNED to hit
+ * zero at the plan age, but the ARVA endgame rounds the final payments to zero
+ * sats a little early — the documented 5%-discount baseline lands 10-18 months
+ * short, while aggressive dials (10-15%) land 20-44 months short. 12 months
+ * covers the designed landing without masking front-loaded shortfalls; the old
+ * 2-year margin treated 15%-style early exhaustion as "on-target". The engine's
+ * own survives/onTarget semantics (simulator.ts, >= planningAge) are unchanged —
+ * this is purely the UI bucket label.
+ */
+const ON_TARGET_MARGIN_MONTHS = 12
 
 function classifyWindow(w: BacktestWindowResult, planningAge: number): WindowOutcome {
   const s = w.result.summary
   if (s.survives || s.depletionAgeFraction === null) return 'intact'
-  return s.depletionAgeFraction >= planningAge - 2 ? 'on_target' : 'early'
+  return s.depletionAgeFraction >= planningAge - ON_TARGET_MARGIN_MONTHS / 12 ? 'on_target' : 'early'
 }
 
 function outcomeLabel(w: BacktestWindowResult, planningAge: number): string {
@@ -475,15 +498,15 @@ function FanChart({ title, subtitle, data, format, unit, initiationDate, logScal
               width={70} stroke="#475569" />
             <Tooltip
               contentStyle={{ background: '#1e293b', border: '1px solid #334155', fontSize: 12 }}
-              labelFormatter={m => `Month ${m} (${tickYear(m as number)})`}
-              formatter={(value: number, name: string) => [format(value) + (unit === 'BTC' ? ' BTC' : ''), name]}
+              content={<FanTooltip format={format} unit={unit} tickYear={tickYear} logScale={logScale} />}
             />
-            {/* Outer band p10-p90: stack base + span so it renders as a band, not from zero. */}
-            <Area dataKey="p10" stackId="outer" stroke="none" fill="transparent" legendType="none" />
+            {/* Outer band p10-p90: stack base + span so it renders as a band, not from zero.
+                tooltipType='none' keeps the invisible bases out of the hover payload. */}
+            <Area dataKey="p10" stackId="outer" stroke="none" fill="transparent" legendType="none" tooltipType="none" />
             <Area dataKey={(d: { p90: number; p10: number }) => d.p90 - d.p10} stackId="outer"
               stroke="none" fill="#f59e0b" fillOpacity={0.22} name="p10-p90" />
             {/* Inner band p25-p75. */}
-            <Area dataKey="p25" stackId="inner" stroke="none" fill="transparent" legendType="none" />
+            <Area dataKey="p25" stackId="inner" stroke="none" fill="transparent" legendType="none" tooltipType="none" />
             <Area dataKey={(d: { p75: number; p25: number }) => d.p75 - d.p25} stackId="inner"
               stroke="none" fill="#f59e0b" fillOpacity={0.4} name="p25-p75" />
             <Line dataKey="p50" stroke="#fbbf24" strokeOpacity={0.9} dot={false} name="median" strokeWidth={1.5} />
@@ -491,6 +514,100 @@ function FanChart({ title, subtitle, data, format, unit, initiationDate, logScal
           </ComposedChart>
         </ResponsiveContainer>
       </div>
+    </div>
+  )
+}
+
+/**
+ * Per-window income trajectories: one line per historical window, monthly income
+ * valued at today's spot (same basis as the "Avg/mo @ current price" cards).
+ * Union-of-months chart rows: each window keeps its own length, so an exhausted
+ * window's line simply stops (no zero-padding) — unlike the fan charts, where
+ * percentiles rest on shrinking samples, here each line is fully visible.
+ */
+function WindowTrajectoriesChart({ windows, initiationDate }: {
+  windows: BacktestWindowResult[]
+  initiationDate: string
+}) {
+  const [initY, initM] = initiationDate.split('-').map(Number)
+  const tickYear = (month: number) => {
+    const total = (initY ?? 0) * 12 + (initM ?? 1) - 1 + month
+    return String(Math.floor(total / 12))
+  }
+  // Income valued at today's spot — same basis as the "Avg/mo @ current price"
+  // cards (current price = row[0].btcPrice of the rebased path, shared by all windows).
+  const currentPrice = windows[0]?.result.rows[0]?.btcPrice ?? 0
+  const chartData = buildWindowSeries(windows, row => row.actualBtc * currentPrice)
+  return (
+    <div>
+      <h3 className="text-sm font-semibold text-slate-200">Income trajectory per window</h3>
+      <p className="text-xs text-muted mb-2">
+        One line per historical window: monthly income valued at today's spot. Exhausted windows stop;
+        legend shows each window's historical start (provenance — paths are rebased to today's price).
+      </p>
+      <div className="h-64 w-full">
+        <ResponsiveContainer>
+          <ComposedChart data={chartData} margin={{ top: 4, right: 12, bottom: 4, left: 8 }}>
+            <CartesianGrid stroke="#334155" strokeDasharray="3 3" opacity={0.4} />
+            <XAxis dataKey="month" tickFormatter={tickYear} tick={{ fontSize: 11, fill: '#94a3b8' }}
+              interval={23} stroke="#475569" />
+            <YAxis tickFormatter={v => fmt$(v as number)} tick={{ fontSize: 11, fill: '#94a3b8' }}
+              width={70} stroke="#475569" />
+            <Tooltip
+              contentStyle={{ background: '#1e293b', border: '1px solid #334155', fontSize: 12 }}
+              labelFormatter={m => `Month ${m} (${tickYear(m as number)})`}
+              formatter={(value: number, name: string) => {
+                const idx = Number(String(name).slice(1))
+                return [fmt$(value), windows[idx]?.startLabel.slice(0, 7) ?? name]
+              }}
+            />
+            {windows.map((_, i) => (
+              <Line key={i} dataKey={`w${i}`} stroke={WINDOW_COLORS[i % WINDOW_COLORS.length]}
+                dot={false} strokeWidth={1.5} connectNulls={false} name={`w${i}`} />
+            ))}
+          </ComposedChart>
+        </ResponsiveContainer>
+      </div>
+    </div>
+  )
+}
+
+/** Distinct line colors for per-window trajectories (up to 8 windows; cycles if more). */
+const WINDOW_COLORS = ['#fbbf24', '#38bdf8', '#a3e635', '#f472b6', '#c084fc', '#fb923c', '#2dd4bf', '#f8fafc']
+
+/**
+ * Custom fan-chart tooltip. Reads the hovered point's RAW percentile fields
+ * (payload[0].payload is the original datum — log10-transformed on log charts)
+ * and un-transforms with 10^v, instead of trusting recharts' per-series values,
+ * which are stack spans (p90-p10) or log-domain numbers. Also hides the
+ * invisible stack bases entirely, so the popup only shows real statistics.
+ */
+function FanTooltip({ active, payload, label, format, unit, tickYear, logScale }: {
+  active?: boolean
+  payload?: Array<{ payload?: Record<string, unknown> }>
+  label?: number | string
+  format: (v: number) => string
+  unit: string
+  tickYear: (month: number) => string
+  logScale?: boolean | undefined
+}) {
+  if (!active || !payload || payload.length === 0) return null
+  const point = payload[0]?.payload as Record<string, number> | undefined
+  if (!point || typeof point.p50 !== 'number') return null
+  const undoLog = (v: number) => (logScale ? Math.pow(10, v) : v)
+  const suffix = unit === 'BTC' ? ' BTC' : ''
+  const month = typeof label === 'number' ? label : Number(label)
+  return (
+    <div style={{ background: '#1e293b', border: '1px solid #334155', fontSize: 12, padding: '6px 10px', borderRadius: 4 }}>
+      <div style={{ color: '#94a3b8', marginBottom: 4 }}>
+        Month {month} ({tickYear(month)})
+      </div>
+      {buildFanTooltipRows(point as unknown as ReturnType<typeof buildFanSeries>[number]).map(r => (
+        <div key={r.label} className="tabular-nums" style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
+          <span style={{ color: '#94a3b8' }}>{r.label}</span>
+          <span>{format(undoLog(r.value))}{suffix}</span>
+        </div>
+      ))}
     </div>
   )
 }
@@ -556,9 +673,9 @@ function ReviewView({ log, onUpdate, phase }: { log: ReviewLog; onUpdate: (e: Re
   )
 }
 
-function Card({ label, value, tone }: { label: string; value: string; tone?: 'success' | 'danger' }) {
+function Card({ label, value, tone, title }: { label: string; value: string; tone?: 'success' | 'danger'; title?: string | undefined }) {
   return (
-    <div className="bg-card-soft rounded-lg border border-border p-3">
+    <div className="bg-card-soft rounded-lg border border-border p-3" title={title}>
       <div className="text-xs text-muted">{label}</div>
       <div className={`text-sm font-semibold mt-1 tabular-nums ${tone === 'success' ? 'text-success' : tone === 'danger' ? 'text-danger' : 'text-slate-100'}`}>
         {value}

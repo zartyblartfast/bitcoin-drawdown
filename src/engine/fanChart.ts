@@ -23,6 +23,28 @@ export interface FanPoint {
   count: number
 }
 
+/**
+ * Rows shown in the fan-chart hover tooltip, in display order (top to bottom).
+ * Built from the point's RAW percentile fields — never from recharts' payload
+ * values, which are log-transformed (log-scale charts) or stack spans (p90-p10),
+ * not the band edges the labels claim.
+ */
+export interface FanTooltipRow {
+  label: string
+  value: number
+}
+
+export function buildFanTooltipRows(point: FanPoint): FanTooltipRow[] {
+  return [
+    { label: 'median', value: point.p50 },
+    { label: 'mean', value: point.mean },
+    { label: 'p10', value: point.p10 },
+    { label: 'p25', value: point.p25 },
+    { label: 'p75', value: point.p75 },
+    { label: 'p90', value: point.p90 },
+  ]
+}
+
 function percentile(sorted: number[], q: number): number {
   if (sorted.length === 0) return 0
   const pos = q * (sorted.length - 1)
@@ -63,6 +85,30 @@ export function buildFanSeries(
       mean,
       count: values.length,
     })
+  }
+  return out
+}
+
+/**
+ * Union-of-months chart rows for per-window trajectory lines: row m has the
+ * month offset plus key `w{i}` per window that HAS a row at m. Windows with
+ * fewer rows (early exhaustion) simply omit later keys, so the UI renders
+ * their line as stopping (undefined keys are not plotted) rather than
+ * zero-padding — unlike buildFanSeries, no percentile collapse is involved.
+ */
+export function buildWindowSeries(
+  windows: BacktestWindowResult[],
+  pick: (row: ProjectionRow) => number,
+): Array<Record<string, number>> {
+  const maxRows = Math.max(0, ...windows.map(w => w.result.rows.length))
+  const out: Array<Record<string, number>> = []
+  for (let m = 0; m < maxRows; m++) {
+    const point: Record<string, number> = { month: m }
+    windows.forEach((w, i) => {
+      const row = w.result.rows[m]
+      if (row) point[`w${i}`] = pick(row)
+    })
+    out.push(point)
   }
   return out
 }
