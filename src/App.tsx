@@ -7,6 +7,7 @@ import {
   DEFAULT_PERSISTED_CONFIG,
   DEFAULT_CYCLE_CONFIG, type DrawdownInput, type BacktestResult, type BacktestWindowResult, type PhaseInfo,
   type ReviewLog, type ReviewEntry,
+  INCOME_SHAPE_PRESETS, presetForDiscount, detectTailCollapse,
 } from './engine'
 import {
   ResponsiveContainer, ComposedChart, Area, Line, XAxis, YAxis, Tooltip, CartesianGrid,
@@ -173,8 +174,14 @@ export default function App() {
           <TextField label="Drawdown starts (YYYY-MM)" value={input.initiationDate} onChange={v => set('initiationDate', v)} />
           <NumField label="Planning age" value={input.planningAge} onChange={v => set('planningAge', v)} />
           <NumField label="Retention %" value={input.retentionPct} onChange={v => set('retentionPct', v)} />
-          <NumField label="Planning discount rate %" value={input.planningDiscountPct} onChange={v => set('planningDiscountPct', v)} />
           <DecimalField label="Assumed inflation %" value={inflationPct} onChange={setInflationPct} />
+        </div>
+        <IncomeShapeSelector
+          planningDiscountPct={input.planningDiscountPct}
+          onSelect={v => set('planningDiscountPct', v)}
+        />
+        <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-8">
+          <NumField label="Planning discount rate % (fine-tune)" value={input.planningDiscountPct} onChange={v => set('planningDiscountPct', v)} />
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <span className="text-xs text-muted">Scenario auto-saves in this browser.</span>
@@ -302,12 +309,60 @@ function TextField({ label, value, onChange }: { label: string; value: string; o
   )
 }
 
+/**
+ * Plain-language income-shape selector. A preset simply SETS planningDiscountPct;
+ * it is a layer on top of the numeric field, not a replacement. The numeric
+ * field stays visible below as fine-tuning, and this selector reads "Custom"
+ * whenever the current value is off-preset (so the two never disagree).
+ */
+function IncomeShapeSelector({ planningDiscountPct, onSelect }: {
+  planningDiscountPct: number
+  onSelect: (planningDiscountPct: number) => void
+}) {
+  const active = presetForDiscount(planningDiscountPct)
+  return (
+    <div className="mt-3">
+      <div className="text-xs text-muted mb-1">
+        Income shape — how your monthly income is spread across retirement.
+        {active ? ` "${active.label}" sets the discount rate to ${active.planningDiscountPct}%.` : ` Custom (${planningDiscountPct}%).`}
+      </div>
+      <div className="flex flex-wrap gap-2">
+        {INCOME_SHAPE_PRESETS.map(p => {
+          const selected = active?.id === p.id
+          return (
+            <button
+              key={p.id}
+              type="button"
+              onClick={() => onSelect(p.planningDiscountPct)}
+              title={p.blurb}
+              className={`px-3 py-1.5 text-xs rounded border transition-colors ${
+                selected
+                  ? 'border-accent bg-accent/15 text-accent'
+                  : 'border-border text-muted hover:text-slate-200 hover:border-accent'
+              }`}
+            >
+              {p.label}
+            </button>
+          )
+        })}
+        {!active && (
+          <span className="px-3 py-1.5 text-xs rounded border border-accent/50 text-accent-soft">
+            Custom
+          </span>
+        )}
+      </div>
+      {active && <p className="text-xs text-muted mt-1">{active.blurb}</p>}
+    </div>
+  )
+}
+
 function BacktestView({ result, planningAge, initiationDate }: { result: BacktestResult; planningAge: number; initiationDate: string }) {
   const s = result.summary
   const comparison = currentPriceComparison(result)
   const onTargetCount = result.windows.filter(w => classifyWindow(w, planningAge) === 'on_target').length
   const earlyCount = result.windows.filter(w => classifyWindow(w, planningAge) === 'early').length
   const intactCount = result.windows.length - onTargetCount - earlyCount
+  const collapse = tailCollapseSummary(result)
   return (
     <div className="space-y-6">
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
@@ -328,6 +383,20 @@ function BacktestView({ result, planningAge, initiationDate }: { result: Backtes
       {result.warnings.length > 0 && (
         <div className="text-xs text-accent-soft bg-card-soft rounded p-2 border border-border">
           {result.warnings.map((w, i) => <div key={i}>⚠ {w}</div>)}
+        </div>
+      )}
+
+      {collapse && (
+        <div className="text-xs bg-danger/10 border border-danger/40 rounded p-3 text-slate-200">
+          <div className="font-semibold text-danger mb-1">⚠ Late-retirement income collapse in {collapse.count} of {collapse.total} historical windows</div>
+          <p className="text-muted">
+            Front-loading your income (a high planning discount rate) means the monthly amount can fall off a cliff in the
+            final years if Bitcoin's growth doesn't keep up. In the affected windows income dropped to under a quarter of its
+            peak with years of the plan still left — e.g. one window fell from {fmt$(collapse.worstPeak)}/mo at its peak to
+            about {fmt$(collapse.worstTail)}/mo late in retirement.
+            {' '}Choosing <span className="text-slate-200">"More income later"</span> (a lower discount rate) makes the tail
+            grow instead, at the cost of smaller withdrawals early on.
+          </p>
         </div>
       )}
 
@@ -430,6 +499,35 @@ function currentPriceComparison(result: BacktestResult | BacktestWindowResult) {
     min: values.length > 0 ? Math.min(...values) : 0,
     max: values.length > 0 ? Math.max(...values) : 0,
   }
+}
+
+/**
+ * Tail-collapse guardrail summary across backtest windows. Flags windows where
+ * monthly income falls off a cliff in the final years while material time remains
+ * — the signature risk of front-loading via a high planning discount rate.
+ * Returns null when no window collapses (or too few windows to judge).
+ */
+function tailCollapseSummary(result: BacktestResult): {
+  count: number
+  total: number
+  worstPeak: number
+  worstTail: number
+} | null {
+  let count = 0
+  let worstPeak = 0
+  let worstTail = 0
+  for (const w of result.windows) {
+    const fiat = w.result.rows.map(r => r.actualFiat)
+    const hit = detectTailCollapse(fiat, fiat.length)
+    if (hit) {
+      count++
+      if (hit.peakMonthly > worstPeak) {
+        worstPeak = hit.peakMonthly
+        worstTail = hit.tailMonthly
+      }
+    }
+  }
+  return count > 0 ? { count, total: result.windows.length, worstPeak, worstTail } : null
 }
 
 function WindowsView({ backtest, planningAge, initiationDate, inflationPct }: {

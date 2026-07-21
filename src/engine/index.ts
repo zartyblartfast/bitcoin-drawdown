@@ -8,6 +8,10 @@ export { runBacktest, resampleToMonthEnd, rebasePricePath, extendWithPowerLaw, b
 export { marketStateAt, selectHistoricalStarts } from './marketState.js'
 export { buildFanSeries, buildFanTooltipRows, buildWindowSeries, type FanPoint, type FanTooltipRow } from './fanChart.js'
 export { fitPowerLaw, trendPriceAt, impliedAnnualGrowth, monthlyLogStep } from './powerLaw.js'
+export {
+  INCOME_SHAPE_PRESETS, presetForDiscount, detectTailCollapse,
+  type IncomeShapeId, type IncomeShapePreset, type TailCollapse,
+} from './incomeShape.js'
 export { loadReviewLog, saveReviewLog, upsertEntry, deleteEntry, findEntry, emptyLog } from './review.js'
 export {
   loadConfig, saveConfig, clearConfig, validateConfig,
