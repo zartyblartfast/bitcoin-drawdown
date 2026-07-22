@@ -723,19 +723,16 @@ function WindowsView({ backtest, planningAge, initiationDate, inflationPct }: {
   initiationDate: string
   inflationPct: number
 }) {
-  const [selectedIdx, setSelectedIdx] = useState(0)
   const [inflationAdjusted, setInflationAdjusted] = useState(true)
-  const w = backtest.windows[selectedIdx] ?? backtest.windows[0]!
-  const comparison = currentPriceComparison(w)
+  void planningAge // retained in props for symmetry with BacktestView
 
-  // Fan series across all windows: BTC balance and current-price income.
-  const balanceFan = buildFanSeries(backtest.windows, row => row.endBtc)
-  const currentPrice = w.result.rows[0]?.btcPrice ?? 0
-  const incomeFan = buildFanSeries(backtest.windows, row => row.actualBtc * currentPrice)
-  // Nominal (path-price) income: each window's withdrawal valued at THAT month's
-  // simulated price. Grows into the tail — log scale required.
-  // When inflationAdjusted, deflate to initiation-year purchasing power by
-  // dividing by (1+inflation)^(months/12).
+  // (a) BTC income per month — the strategy's real output, price-free. Pauses
+  // show as gaps toward zero, deferred-pool payback as bumps. No price
+  // assumption of any kind is embedded in this chart.
+  const incomeBtcFan = buildFanSeries(backtest.windows, row => row.actualBtc)
+  // (b) $ income at each month's projected path price — includes BTC growth
+  // AND fiat inflation; the growth-assumption view. Log scale (grows into the
+  // tail). Optionally deflated to initiation-year purchasing power.
   const monthlyInflation = Math.pow(1 + Math.max(inflationPct, 0) / 100, 1 / 12)
   const incomePathFan = buildFanSeries(backtest.windows, row => Math.max(row.actualFiat, 1))
   const incomePathDisplay = inflationAdjusted
@@ -744,36 +741,32 @@ function WindowsView({ backtest, planningAge, initiationDate, inflationPct }: {
         return { ...p, p10: p.p10 / deflator, p25: p.p25 / deflator, p50: p.p50 / deflator, p75: p.p75 / deflator, p90: p.p90 / deflator, mean: p.mean / deflator }
       })
     : incomePathFan
-  const fullCount = backtest.windows.length
-  const shortAt = balanceFan.findIndex(p => p.count < fullCount)
 
   return (
-    <div className="space-y-6">
-      <FanChart
-        title="BTC balance across windows"
-        subtitle="Percentile bands (p10-p90 outer, p25-p75 inner), mean line, per month from initiation"
-        data={balanceFan}
-        format={v => v.toFixed(3)}
-        unit="BTC"
-        initiationDate={initiationDate}
-      />
-      {shortAt > 0 && (
-        <p className="text-xs text-muted -mt-4">
-          Bands narrow after month {shortAt}: exhausted windows stop contributing, so the tail rests on fewer paths.
-        </p>
-      )}
-      <FanChart
-        title="Monthly income @ current price"
-        subtitle="BTC withdrawal each month valued at today's spot; bands + mean as above"
-        data={incomeFan}
-        format={v => fmt$(v)}
-        unit="$"
-        initiationDate={initiationDate}
-      />
-      <div>
+    <div className="space-y-8">
+      {/* (a) BTC amounts — pure strategy */}
+      <section>
+        <FanChart
+          title="Monthly income in Bitcoin"
+          subtitle="How much BTC the strategy pays out each month, across historical windows — no price assumption. Percentile bands (p10–p90 outer, p25–p75 inner), mean line."
+          data={incomeBtcFan}
+          format={v => v.toFixed(5)}
+          unit="BTC"
+          initiationDate={initiationDate}
+        />
+        <YearlyPercentileTable
+          fan={incomeBtcFan}
+          initiationDate={initiationDate}
+          format={v => v.toFixed(5)}
+          unit="BTC/mo"
+        />
+      </section>
+
+      {/* (b) $ at projected path price — growth assumption labelled */}
+      <section>
         <div className="flex items-center gap-2 mb-1">
           <h3 className="text-sm font-semibold text-slate-200">
-            Monthly income @ path price {inflationAdjusted ? `(real, ${inflationPct}% inflation-adjusted)` : '(nominal)'}
+            What that could be worth in dollars {inflationAdjusted ? `(real, ${inflationPct}% inflation-adjusted)` : '(nominal)'}
           </h3>
           <label className="flex items-center gap-1 text-xs text-muted cursor-pointer select-none">
             <input type="checkbox" checked={inflationAdjusted} onChange={e => setInflationAdjusted(e.target.checked)}
@@ -782,9 +775,9 @@ function WindowsView({ backtest, planningAge, initiationDate, inflationPct }: {
           </label>
         </div>
         <p className="text-xs text-muted mb-2">
-          {inflationAdjusted
-            ? `Path-price income deflated at ${inflationPct}%/yr to initiation-year purchasing power — shows BTC's real growth above assumed inflation; log scale`
-            : "Each month's withdrawal valued at that month's simulated BTC price — includes assumed BTC price growth AND fiat inflation; log scale"}
+          Each month's BTC income valued at that month's projected price. The dollar figures assume Bitcoin
+          keeps growing along the fitted power-law corridor — a growth assumption, not a forecast; the BTC
+          chart above is the assumption-free view. Log scale.
         </p>
         <FanChart
           title=""
@@ -795,66 +788,76 @@ function WindowsView({ backtest, planningAge, initiationDate, inflationPct }: {
           initiationDate={initiationDate}
           logScale
         />
-      </div>
-
-      <div>
-        <h3 className="text-sm font-semibold text-slate-200 mb-2">Window detail</h3>
-        <div className="flex flex-wrap gap-1 mb-3">
-          {backtest.windows.map((win, i) => (
-            <button key={i} onClick={() => setSelectedIdx(i)}
-              className={`px-2 py-1 text-xs rounded border transition-colors ${
-                i === selectedIdx ? 'border-accent text-accent' : 'border-border text-muted hover:text-slate-200'
-              }`}>
-              {win.startLabel.slice(0, 7)}
-            </button>
-          ))}
-        </div>
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 text-xs mb-3">
-          <Card label="Outcome" value={outcomeLabel(w, planningAge)} />
-          <Card label="Stack exhausted" value={w.result.summary.depletionAgeFraction?.toFixed(1) ?? '—'} />
-          <Card label="Avg/mo @ current price" value={fmt$(comparison.avg)} />
-          <Card label="Final BTC" value={btc(w.result.summary.finalBtcBalance)} />
-        </div>
-        <div className="overflow-x-auto max-h-[32rem] overflow-y-auto">
-          <table className="w-full text-xs tabular-nums">
-            <thead className="text-left text-muted border-b border-border sticky top-0 bg-card-soft">
-              <tr>
-                <th className="py-1 pr-2">Date</th>
-                <th className="py-1 pr-2">Age</th>
-                <th className="py-1 pr-2">Price</th>
-                <th className="py-1 pr-2">ARVA</th>
-                <th className="py-1 pr-2">Mult</th>
-                <th className="py-1 pr-2">Rec BTC</th>
-                <th className="py-1 pr-2">Rec $ (path price)</th>
-                <th className="py-1 pr-2">Rec $ @ current</th>
-                <th className="py-1 pr-2">End BTC</th>
-              </tr>
-            </thead>
-            <tbody>
-              {w.result.rows.map((r, i) => (
-                <tr key={i} className={`border-b border-border ${r.depleted ? 'text-danger' : ''}`}>
-                  <td className="py-1 pr-2">{r.year}-{String(r.month).padStart(2, '0')}</td>
-                  <td className="py-1 pr-2">{r.ageFraction.toFixed(1)}</td>
-                  <td className="py-1 pr-2">{fmt$(r.btcPrice)}</td>
-                  <td className="py-1 pr-2">{r.arvaTargetBtc.toFixed(8)}</td>
-                  <td className="py-1 pr-2">{r.cycleMultiplier.toFixed(2)}x</td>
-                  <td className="py-1 pr-2">{r.recommendedBtc.toFixed(8)}</td>
-                  <td className="py-1 pr-2">{fmt$(r.recommendedFiat)}</td>
-                  <td className="py-1 pr-2">{fmt$(r.actualBtc * currentPrice)}</td>
-                  <td className="py-1 pr-2">{r.endBtc.toFixed(8)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <p className="text-xs text-muted mt-1">
-          {w.result.rows.length} months shown (full horizon to planning age). Rec $ (path price) values the
-          withdrawal at that month's simulated BTC price (which grows in the tail); Rec $ @ current values it
-          at today's spot — the same basis as the @ current price chart above. The path-price chart can show
-          this nominal series deflated by the assumed inflation rate.
-        </p>
-      </div>
+        <YearlyPercentileTable
+          fan={incomePathDisplay}
+          initiationDate={initiationDate}
+          format={v => fmt$(v)}
+          unit="$/mo"
+        />
+      </section>
     </div>
+  )
+}
+
+/**
+ * Yearly companion table for a fan chart: one row per calendar year of the
+ * plan, columns P10 (tough luck) / Median / P90 (good luck). Each cell is the
+ * monthly average within that year for the given percentile series — so the
+ * three columns compare cases side by side (no dropdown flipping).
+ */
+function YearlyPercentileTable({ fan, initiationDate, format, unit }: {
+  fan: ReturnType<typeof buildFanSeries>
+  initiationDate: string
+  format: (v: number) => string
+  unit: string
+}) {
+  const [initY, initM] = initiationDate.split('-').map(Number)
+  const startAbs = (initY ?? 0) * 12 + (initM ?? 1) - 1
+  interface YearRow { year: number; p10: number; p50: number; p90: number }
+  const years: YearRow[] = []
+  for (let m = 0; m < fan.length; m += 12) {
+    const slice = fan.slice(m, Math.min(m + 12, fan.length))
+    const avg = (pick: (p: (typeof fan)[number]) => number) =>
+      slice.reduce((s, p) => s + pick(p), 0) / slice.length
+    years.push({
+      year: Math.floor((startAbs + m) / 12),
+      p10: avg(p => p.p10),
+      p50: avg(p => p.p50),
+      p90: avg(p => p.p90),
+    })
+  }
+  return (
+    <details className="mt-3">
+      <summary className="text-xs text-muted cursor-pointer hover:text-slate-200">
+        Year-by-year table ({years.length} years, {unit})
+      </summary>
+      <div className="overflow-x-auto max-h-96 overflow-y-auto mt-2">
+        <table className="w-full text-xs tabular-nums">
+          <thead className="text-left text-muted border-b border-border sticky top-0 bg-card-soft">
+            <tr>
+              <th className="py-1 pr-2">Year</th>
+              <th className="py-1 pr-2">P10 (tough luck)</th>
+              <th className="py-1 pr-2">Median</th>
+              <th className="py-1 pr-2">P90 (good luck)</th>
+            </tr>
+          </thead>
+          <tbody>
+            {years.map(y => (
+              <tr key={y.year} className="border-b border-border">
+                <td className="py-1 pr-2">{y.year}</td>
+                <td className="py-1 pr-2">{format(y.p10)}</td>
+                <td className="py-1 pr-2">{format(y.p50)}</td>
+                <td className="py-1 pr-2">{format(y.p90)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="text-xs text-muted mt-1">
+        Monthly income averaged within each calendar year, per percentile across the {fan[0]?.count ?? 0} historical
+        windows. P10 = only 1-in-10 windows did worse; P90 = only 1-in-10 did better.
+      </p>
+    </details>
   )
 }
 
