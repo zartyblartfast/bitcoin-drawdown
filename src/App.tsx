@@ -684,6 +684,23 @@ interface FanChartProps {
   logScale?: boolean
 }
 
+/**
+ * Colour identity for each percentile series — shared by the chart lines AND
+ * the tooltip rows, so a label in the popup matches the line on the chart.
+ * p90/p10 are the outer (best/worst-case) bounds, p75/p25 the inner, median is
+ * the central estimate, mean the average. Kept distinct enough to tell apart on
+ * the dark card; the two band fills below reuse the outer/inner hues at low
+ * opacity purely as a backdrop, not as the carrier of meaning.
+ */
+const FAN_COLORS = {
+  p90: '#4ade80',  // green — good-case upper bound
+  p75: '#38bdf8',  // blue — inner upper
+  p50: '#fbbf24',  // amber — median (app accent)
+  mean: '#f8fafc', // white — mean
+  p25: '#818cf8',  // indigo — inner lower
+  p10: '#f472b6',  // pink — bad-case lower bound
+} as const
+
 function FanChart({ title, subtitle, data, format, unit, initiationDate, logScale }: FanChartProps) {
   // Label every ~2 years with the calendar year derived from initiation.
   const [initY, initM] = initiationDate.split('-').map(Number)
@@ -714,19 +731,40 @@ function FanChart({ title, subtitle, data, format, unit, initiationDate, logScal
               contentStyle={{ background: '#1e293b', border: '1px solid #334155', fontSize: 12 }}
               content={<FanTooltip format={format} unit={unit} tickYear={tickYear} logScale={logScale} />}
             />
-            {/* Outer band p10-p90: stack base + span so it renders as a band, not from zero.
+            {/* Bands are now a subtle backdrop only: they orient (inside vs outside
+                the likely range) but the MEANING lives in the coloured edge lines.
+                Stack base + span keeps the band floating (not from zero);
                 tooltipType='none' keeps the invisible bases out of the hover payload. */}
             <Area dataKey="p10" stackId="outer" stroke="none" fill="transparent" legendType="none" tooltipType="none" />
             <Area dataKey={(d: { p90: number; p10: number }) => d.p90 - d.p10} stackId="outer"
-              stroke="none" fill="#f59e0b" fillOpacity={0.22} name="p10-p90" />
-            {/* Inner band p25-p75. */}
+              stroke="none" fill={FAN_COLORS.p90} fillOpacity={0.08} legendType="none" tooltipType="none" />
             <Area dataKey="p25" stackId="inner" stroke="none" fill="transparent" legendType="none" tooltipType="none" />
             <Area dataKey={(d: { p75: number; p25: number }) => d.p75 - d.p25} stackId="inner"
-              stroke="none" fill="#f59e0b" fillOpacity={0.4} name="p25-p75" />
-            <Line dataKey="p50" stroke="#fbbf24" strokeOpacity={0.9} dot={false} name="median" strokeWidth={1.5} />
-            <Line dataKey="mean" stroke="#f8fafc" dot={false} name="mean" strokeWidth={2} />
+              stroke="none" fill={FAN_COLORS.p75} fillOpacity={0.12} legendType="none" tooltipType="none" />
+            {/* Every percentile as a VISIBLE coloured line so the tooltip/legend
+                colours have something on the chart to refer to. tooltipType='none'
+                on all of them: the custom FanTooltip reads the raw datum, not the
+                per-series payload, so these would only add noise. */}
+            <Line dataKey="p90" stroke={FAN_COLORS.p90} strokeOpacity={0.8} dot={false} strokeWidth={1} tooltipType="none" legendType="none" />
+            <Line dataKey="p75" stroke={FAN_COLORS.p75} strokeOpacity={0.8} dot={false} strokeWidth={1} tooltipType="none" legendType="none" />
+            <Line dataKey="p25" stroke={FAN_COLORS.p25} strokeOpacity={0.8} dot={false} strokeWidth={1} tooltipType="none" legendType="none" />
+            <Line dataKey="p10" stroke={FAN_COLORS.p10} strokeOpacity={0.8} dot={false} strokeWidth={1} tooltipType="none" legendType="none" />
+            <Line dataKey="p50" stroke={FAN_COLORS.p50} dot={false} strokeWidth={2} tooltipType="none" legendType="none" />
+            <Line dataKey="mean" stroke={FAN_COLORS.mean} strokeOpacity={0.9} strokeDasharray="4 3" dot={false} strokeWidth={1.5} tooltipType="none" legendType="none" />
           </ComposedChart>
         </ResponsiveContainer>
+      </div>
+      {/* Compact legend decoding the line colours without needing to hover. */}
+      <div className="flex flex-wrap gap-x-4 gap-y-1 mt-2 text-xs">
+        {([
+          ['p90', 'p90 (good)'], ['p75', 'p75'], ['p50', 'median'],
+          ['mean', 'mean'], ['p25', 'p25'], ['p10', 'p10 (bad)'],
+        ] as const).map(([key, label]) => (
+          <span key={key} className="inline-flex items-center gap-1.5 text-muted">
+            <span className="inline-block w-3 h-0.5 rounded" style={{ background: FAN_COLORS[key] }} />
+            {label}
+          </span>
+        ))}
       </div>
     </div>
   )
@@ -811,15 +849,28 @@ function FanTooltip({ active, payload, label, format, unit, tickYear, logScale }
   const undoLog = (v: number) => (logScale ? Math.pow(10, v) : v)
   const suffix = unit === 'BTC' ? ' BTC' : ''
   const month = typeof label === 'number' ? label : Number(label)
+  // Tooltip label → the line colour it refers to, so the popup and the chart
+  // speak the same language. (buildFanTooltipRows uses 'median'/'mean'/'pNN'.)
+  const labelColor = (l: string): string =>
+    l === 'median' ? FAN_COLORS.p50
+    : l === 'mean' ? FAN_COLORS.mean
+    : l === 'p10' ? FAN_COLORS.p10
+    : l === 'p25' ? FAN_COLORS.p25
+    : l === 'p75' ? FAN_COLORS.p75
+    : l === 'p90' ? FAN_COLORS.p90
+    : '#94a3b8'
   return (
     <div style={{ background: '#1e293b', border: '1px solid #334155', fontSize: 12, padding: '6px 10px', borderRadius: 4 }}>
       <div style={{ color: '#94a3b8', marginBottom: 4 }}>
         Month {month} ({tickYear(month)})
       </div>
       {buildFanTooltipRows(point as unknown as ReturnType<typeof buildFanSeries>[number]).map(r => (
-        <div key={r.label} className="tabular-nums" style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
-          <span style={{ color: '#94a3b8' }}>{r.label}</span>
-          <span>{format(undoLog(r.value))}{suffix}</span>
+        <div key={r.label} className="tabular-nums" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: labelColor(r.label) }}>
+            <span style={{ display: 'inline-block', width: 10, height: 2, background: labelColor(r.label), borderRadius: 1 }} />
+            {r.label}
+          </span>
+          <span style={{ color: labelColor(r.label) }}>{format(undoLog(r.value))}{suffix}</span>
         </div>
       ))}
     </div>
