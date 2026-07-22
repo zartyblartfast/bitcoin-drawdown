@@ -23,6 +23,25 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * User-actionable message for a failed live-data fetch. The app deliberately
+ * has NO stale-data fallback: a silently outdated cache previously caused
+ * confusing behaviour changes (window sets shift with fresh BMRI history), so
+ * a dead API must be loud, not quiet. The message tells the user exactly how
+ * to bring the live source back.
+ */
+function liveDataUnavailable(detail: unknown): Error {
+  const reason = detail instanceof Error ? detail.message : String(detail)
+  return new ApiError(
+    0,
+    `Live Bitcoin data is unavailable (${reason}).\n` +
+    `The app only shows live data — there is no cached fallback by design.\n` +
+    `To fix: start the bitcoin-card API server (expected at ${API_BASE}):\n` +
+    `  cd ~/bitcoin-card/examples/bitcoin-card-dashboard && node server.mjs\n` +
+    `Then click Retry.`,
+  )
+}
+
 async function getJson<T>(path: string, timeoutMs = 20_000): Promise<T> {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), timeoutMs)
@@ -35,59 +54,12 @@ async function getJson<T>(path: string, timeoutMs = 20_000): Promise<T> {
   }
 }
 
-/** Development-only fallback using the checked-out month-end cache. */
-async function getOfflineHistory(): Promise<MeanReversionIndex> {
-  if (!import.meta.env.DEV) throw new Error('Offline Bitcoin data is only available in development.')
-  const response = await fetch('/data/bmri_history.csv')
-  if (!response.ok) throw new Error(`Cached BMRI history unavailable (${response.status}).`)
-
-  const monthEnd = new Map<string, { date: string; price: number; liteIndex: number }>()
-  for (const line of (await response.text()).trim().split(/\r?\n/).slice(1)) {
-    const [date, priceText, bmriText] = line.split(',')
-    const price = Number(priceText)
-    const liteIndex = Number(bmriText)
-    if (!date || !Number.isFinite(price) || !Number.isFinite(liteIndex)) continue
-    monthEnd.set(date.slice(0, 7), { date, price, liteIndex })
-  }
-
-  const history = [...monthEnd.values()].sort((a, b) => a.date.localeCompare(b.date)).map(point => ({
-    date: point.date,
-    price: point.price,
-    fullIndex: point.liteIndex,
-    liteIndex: point.liteIndex,
-    difference: 0,
-  }))
-  const latest = history[history.length - 1]
-  if (!latest) throw new Error('Cached BMRI history contained no usable rows.')
-
-  return {
-    source: {
-      full: 'Local cached BMRI history',
-      url: '/data/bmri_history.csv',
-      note: 'Development fallback; month-end observations from the checked-out cache.',
-      sourceQuality: 'lite-fallback',
-    },
-    methodology: {
-      lite: 'Cached BMRI lite index supplied by the development fixture.',
-      liteAnchors: ['cached BMRI'],
-      fullAnchors: [],
-    },
-    latest: { ...latest, liteComponents: {}, fullAnchors: [] },
-    stats: { recentDays: history.length, recentMeanAbsoluteError: 0, allDays: history.length, allMeanAbsoluteError: 0 },
-    history,
-    fetchedAt: new Date().toISOString(),
-  }
-}
-
-async function getOfflinePrice(): Promise<PriceData> {
-  const history = await getOfflineHistory()
-  return { price: history.latest.price, currency: 'USD', sources: [], agreement: 'single-source', fetchedAt: history.fetchedAt }
-}
-
 /**
  * Current BTC spot price from the bitcoin-card API (cross-sourced, verified upstream).
  * The dashboard `/api/summary` endpoint returns a USD price block; for other
  * currencies the API must expose them — USD is the supported path today.
+ *
+ * No cached fallback: a failure here must surface as an actionable error.
  */
 export async function getPrice(currency: Currency = 'USD'): Promise<PriceData> {
   if (currency !== 'USD') {
@@ -100,8 +72,7 @@ export async function getPrice(currency: Currency = 'USD'): Promise<PriceData> {
   try {
     summary = await getJson('/api/summary')
   } catch (error) {
-    if (!import.meta.env.DEV) throw error
-    return getOfflinePrice()
+    throw liveDataUnavailable(error)
   }
   const p = summary.price
   return {
@@ -113,13 +84,12 @@ export async function getPrice(currency: Currency = 'USD'): Promise<PriceData> {
   }
 }
 
-/** Full BMRI (lite + full composite) from the bitcoin-card API. */
+/** Full BMRI (lite + full composite) from the bitcoin-card API. No cached fallback — failures throw. */
 export async function getMeanReversionIndex(): Promise<MeanReversionIndex> {
   try {
     return await getJson<MeanReversionIndex>('/api/bmri-comparison')
   } catch (error) {
-    if (!import.meta.env.DEV) throw error
-    return getOfflineHistory()
+    throw liveDataUnavailable(error)
   }
 }
 

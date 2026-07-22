@@ -52,19 +52,27 @@ export default function App() {
     saveConfig({ version: DEFAULT_PERSISTED_CONFIG.version, input, inflationPct })
   }, [input, inflationPct])
 
-  useEffect(() => {
+  // Fetch live Bitcoin data. There is NO stale-data fallback by design: a dead
+  // API surfaces as a clear, actionable error panel (with Retry) instead of
+  // silently showing outdated numbers, which previously caused confusing
+  // behaviour changes when the window set shifted with fresh history.
+  const fetchData = () => {
     setLoading(true)
     setError(null)
     Promise.all([
-      getMeanReversionIndex().catch(e => { throw new Error(`BMRI fetch failed: ${String(e)}`) }),
-      getPrice('USD').catch(e => { throw new Error(`Price fetch failed: ${String(e)}`) }),
+      getMeanReversionIndex().catch(e => { throw new Error(e instanceof Error ? e.message : String(e)) }),
+      getPrice('USD').catch(e => { throw new Error(e instanceof Error ? e.message : String(e)) }),
     ]).then(([bmri, priceData]) => {
       setBmriData(bmri)
       setSpotPrice(priceData.price)
     }).catch(e => {
+      setBmriData(null)
+      setSpotPrice(null)
       setError(e instanceof Error ? e.message : 'Fetch failed')
     }).finally(() => setLoading(false))
-  }, [])
+  }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(fetchData, [])
 
   useEffect(() => {
     if (!bmriData) return
@@ -150,20 +158,30 @@ export default function App() {
 
       <div className="mb-4 flex flex-wrap gap-4 text-xs">
         {loading && <span className="text-accent-soft">Loading BMRI data...</span>}
-        {error && <span className="text-danger">{error}</span>}
         {spotPrice && (
           <span className="text-success">
-            BTC: {fmt$(spotPrice)}{bmriData?.source.sourceQuality === 'lite-fallback' && ' (cached)'}
+            BTC: {fmt$(spotPrice)}
           </span>
         )}
         {bmriData && (
           <span className="text-muted">
             BMRI: {Math.round(bmriData.latest.liteIndex)} | {backtest?.currentRegime?.replace('_', ' ') ?? 'unknown'}
-            {bmriData.source.sourceQuality === 'lite-fallback' && ' | cached development data'}
           </span>
         )}
         <span className="text-muted">Phase: {phase.phase.replace('_', ' ')}</span>
       </div>
+
+      {error && !loading && (
+        <div className="mb-6 rounded-lg border border-danger/60 bg-danger/10 p-4" role="alert">
+          <h2 className="text-sm font-semibold text-danger mb-2">Live data unavailable</h2>
+          <p className="text-xs text-slate-200 whitespace-pre-line mb-3">{error}</p>
+          <button
+            onClick={fetchData}
+            className="px-3 py-1.5 text-xs rounded border border-danger text-danger hover:bg-danger/20 transition-colors">
+            Retry
+          </button>
+        </div>
+      )}
 
       <section className="mb-6 bg-card-soft rounded-lg border border-border p-4">
         <h2 className="text-sm font-semibold text-slate-200 mb-3">Scenario</h2>
