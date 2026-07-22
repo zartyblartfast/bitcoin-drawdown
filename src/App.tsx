@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, type ReactNode } from 'react'
 import {
   runBacktest, inferPhase, loadReviewLog, saveReviewLog, upsertEntry, buildFanSeries,
   buildFanTooltipRows, buildWindowSeries, deriveTimeline, buildPreInitiationPath,
@@ -165,16 +165,22 @@ export default function App() {
         </p>
       </header>
 
-      <div className="mb-4 flex flex-wrap gap-4 text-xs">
+      <div className="mb-4 flex flex-wrap items-center gap-4 text-sm">
         {loading && <span className="text-accent-soft">Loading BMRI data...</span>}
         {spotPrice && (
-          <span className="text-success">
-            BTC: {fmt$(spotPrice)}
-          </span>
+          <span className="text-slate-100 font-medium tabular-nums">BTC {fmt$(spotPrice)}</span>
         )}
         {bmriData && (
-          <span className="text-muted">
-            BMRI: {Math.round(bmriData.latest.liteIndex)} | {backtest?.currentRegime?.replace('_', ' ') ?? 'unknown'}
+          <span className="text-muted inline-flex items-center gap-1.5">
+            BMRI {Math.round(bmriData.latest.liteIndex)} · {backtest?.currentRegime?.replace('_', ' ') ?? 'unknown'}
+            <Info caption="Bitcoin Mean Reversion Index (BMRI)">
+              <p>
+                A 0–100 measure of where Bitcoin sits versus its own history: low numbers mean historically cheap
+                (deep value), high numbers mean historically stretched. The strategy reads it each month to scale
+                your withdrawal — pausing or shrinking it when Bitcoin is weak, paying deferred amounts back when
+                it recovers.
+              </p>
+            </Info>
           </span>
         )}
         <span className="text-muted">Phase: {phase.phase.replace('_', ' ')}</span>
@@ -192,38 +198,40 @@ export default function App() {
         </div>
       )}
 
-      <section className="mb-6 bg-card-soft rounded-lg border border-border p-4">
+      <section className="mb-6 bg-card-soft rounded-lg border border-border p-4 relative overflow-visible">
         <h2 className="text-sm font-semibold text-slate-200 mb-3">Scenario</h2>
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-8">
-          <TextField label="Position as-of (YYYY-MM)" value={input.preInitiationDate} onChange={v => set('preInitiationDate', v)} />
-          <NumField label="Age at that date" value={input.ageAtPreInitiation} onChange={v => set('ageAtPreInitiation', v)} />
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-7">
+          <TextField label="Position as-of" value={input.preInitiationDate} onChange={v => set('preInitiationDate', v)} />
+          <NumField label="Age then" value={input.ageAtPreInitiation} onChange={v => set('ageAtPreInitiation', v)} />
           <DecimalField label="BTC balance" value={input.btcBalance} onChange={v => set('btcBalance', v)} />
-          <TextField label="Drawdown starts (YYYY-MM)" value={input.initiationDate} onChange={v => set('initiationDate', v)} />
+          <TextField label="Drawdown starts" value={input.initiationDate} onChange={v => set('initiationDate', v)} />
           <NumField label="Planning age" value={input.planningAge} onChange={v => set('planningAge', v)} />
-          <NumField label="Retention %" value={input.retentionPct} onChange={v => set('retentionPct', v)} />
-          <DecimalField label="Assumed inflation %" value={inflationPct} onChange={setInflationPct} />
+          <NumField label="Keep aside %" value={input.retentionPct} onChange={v => set('retentionPct', v)} />
+          <DecimalField label="Inflation %" value={inflationPct} onChange={setInflationPct} />
         </div>
         <IncomeShapeSelector
           planningDiscountPct={input.planningDiscountPct}
           onSelect={v => set('planningDiscountPct', v)}
         />
-        <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-8">
-          <NumField label="Planning discount rate % (fine-tune)" value={input.planningDiscountPct} onChange={v => set('planningDiscountPct', v)} />
-        </div>
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          <span className="text-xs text-muted">Scenario auto-saves in this browser.</span>
-          <button onClick={handleExport}
-            className="px-2 py-1 text-xs rounded border border-border text-muted hover:text-slate-200 hover:border-accent transition-colors">
-            Export JSON
-          </button>
-          <button onClick={() => importFileRef.current?.click()}
-            className="px-2 py-1 text-xs rounded border border-border text-muted hover:text-slate-200 hover:border-accent transition-colors">
-            Import JSON
-          </button>
-          <button onClick={handleReset}
-            className="px-2 py-1 text-xs rounded border border-border text-muted hover:text-slate-200 hover:border-danger transition-colors">
-            Reset to defaults
-          </button>
+        <div className="mt-4 flex flex-wrap items-center gap-3">
+          <Info caption="Scenario tools">
+            <p>Your scenario auto-saves in this browser.</p>
+            <p>Export copies it to a JSON file for your other device; Import loads such a file. Reset returns every field to the app defaults.</p>
+            <p className="flex gap-2 pt-1">
+              <button onClick={handleExport}
+                className="px-2 py-1 text-xs rounded border border-border text-muted hover:text-slate-200 hover:border-accent transition-colors">
+                Export
+              </button>
+              <button onClick={() => importFileRef.current?.click()}
+                className="px-2 py-1 text-xs rounded border border-border text-muted hover:text-slate-200 hover:border-accent transition-colors">
+                Import
+              </button>
+              <button onClick={handleReset}
+                className="px-2 py-1 text-xs rounded border border-border text-muted hover:text-slate-200 hover:border-danger transition-colors">
+                Reset
+              </button>
+            </p>
+          </Info>
           <input
             ref={importFileRef}
             type="file"
@@ -235,23 +243,23 @@ export default function App() {
               e.target.value = '' // allow re-importing the same file
             }}
           />
+          {configMessage && <span className="text-xs text-accent-soft">{configMessage}</span>}
         </div>
-        {configMessage && (
-          <p className="text-xs text-accent-soft mt-2">{configMessage}</p>
-        )}
         {timeline.preInitiationMonths > 0 && (
-          <p className="text-xs text-muted mt-3">
-            Pre-initiation: {timeline.preInitiationMonths} months from {input.preInitiationDate} to {input.initiationDate} — you are{' '}
-            {timeline.ageAtInitiation.toFixed(1)} when drawdowns begin, then {timeline.drawdownMonths} months to age {input.planningAge}.
-            {preInitiation ? (
-              <>
-                {' '}Projected stack at initiation: <span className="text-slate-200 tabular-nums">{fmt$(preInitiation.stackFiatAtInitiation)}</span>
-                {' '}({fmt$(preInitiation.priceAtInitiation)}/BTC, power-law from live spot — drifts with today's market until initiation).
-              </>
-            ) : (
-              <> Price projection to initiation unavailable (no spot/data).</>
+          <p className="text-sm text-muted mt-3">
+            {timeline.preInitiationMonths} months until drawdowns begin — you'll be {timeline.ageAtInitiation.toFixed(1)},
+            then {timeline.drawdownMonths} months to age {input.planningAge}.
+            {preInitiation && (
+              <> Projected stack at initiation: <span className="text-slate-100 tabular-nums">{fmt$(preInitiation.stackFiatAtInitiation)}</span>.</>
             )}
-            {' '}The historical windows below replay only the drawdown stage over this shortened horizon.
+            <Info caption="The pre-initiation stage">
+              <p>
+                Between now and your start month your coins ride the projection untouched — price only changes what
+                the stack is worth at initiation ({preInitiation ? `${fmt$(preInitiation.priceAtInitiation)}/BTC projected` : 'projection unavailable'}),
+                never how many coins you hold. The projection drifts with today's market until initiation.
+              </p>
+              <p>The historical windows replay only the drawdown stage over the shortened horizon.</p>
+            </Info>
           </p>
         )}
       </section>
@@ -338,10 +346,55 @@ function TextField({ label, value, onChange }: { label: string; value: string; o
 }
 
 /**
+ * (i) info popover — the home for explanatory prose that used to sit inline.
+ * Plain React state (no library): click the dot to toggle, ✕ or outside-click
+ * to close. `caption` is a short plain-language line shown bold at the top of
+ * the panel; `children` carry the detail. Rendered relative to the trigger so
+ * it never needs a portal.
+ */
+function Info({ caption, children }: { caption: string; children?: ReactNode }) {
+  const [open, setOpen] = useState(false)
+  const ref = useRef<HTMLSpanElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const onDocClick = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false)
+    }
+    document.addEventListener('mousedown', onDocClick)
+    return () => document.removeEventListener('mousedown', onDocClick)
+  }, [open])
+  return (
+    <span ref={ref} className="relative inline-flex align-middle">
+      <button
+        type="button"
+        onClick={() => setOpen(o => !o)}
+        aria-label={open ? 'Close info' : `More info: ${caption}`}
+        aria-expanded={open}
+        className={`w-4 h-4 rounded-full border text-[10px] leading-none inline-flex items-center justify-center transition-colors ${
+          open ? 'border-accent text-accent' : 'border-border text-muted hover:text-slate-200 hover:border-accent'
+        }`}>
+        i
+      </button>
+      {open && (
+        <div className="absolute z-30 left-0 top-6 w-72 max-w-[calc(100vw-3rem)] rounded-lg border border-border bg-card p-3 shadow-xl shadow-black/40 text-left">
+          <div className="flex items-start justify-between gap-2">
+            <div className="text-xs font-semibold text-slate-200">{caption}</div>
+            <button type="button" onClick={() => setOpen(false)} aria-label="Close"
+              className="text-muted hover:text-slate-200 text-xs leading-none px-1">✕</button>
+          </div>
+          {children && <div className="text-xs text-muted mt-1.5 space-y-1.5">{children}</div>}
+        </div>
+      )}
+    </span>
+  )
+}
+
+/**
  * Plain-language income-shape selector. A preset simply SETS planningDiscountPct;
- * it is a layer on top of the numeric field, not a replacement. The numeric
- * field stays visible below as fine-tuning, and this selector reads "Custom"
- * whenever the current value is off-preset (so the two never disagree).
+ * it is a layer on top of the numeric field, not a replacement. The fine-tune
+ * spinner sits inline on the same row; the selector reads "Custom" whenever the
+ * value is off-preset (so the two never disagree). The selected preset's blurb
+ * lives behind an (i) dot instead of a permanent paragraph.
  */
 function IncomeShapeSelector({ planningDiscountPct, onSelect }: {
   planningDiscountPct: number
@@ -349,12 +402,11 @@ function IncomeShapeSelector({ planningDiscountPct, onSelect }: {
 }) {
   const active = presetForDiscount(planningDiscountPct)
   return (
-    <div className="mt-3">
-      <div className="text-xs text-muted mb-1">
-        Income shape — how your monthly income is spread across retirement.
-        {active ? ` "${active.label}" sets the discount rate to ${active.planningDiscountPct}%.` : ` Custom (${planningDiscountPct}%).`}
+    <div className="mt-4">
+      <div className="text-xs text-muted mb-1.5">
+        Income shape — how your monthly income is spread across retirement
       </div>
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         {INCOME_SHAPE_PRESETS.map(p => {
           const selected = active?.id === p.id
           return (
@@ -362,7 +414,6 @@ function IncomeShapeSelector({ planningDiscountPct, onSelect }: {
               key={p.id}
               type="button"
               onClick={() => onSelect(p.planningDiscountPct)}
-              title={p.blurb}
               className={`px-3 py-1.5 text-xs rounded border transition-colors ${
                 selected
                   ? 'border-accent bg-accent/15 text-accent'
@@ -373,13 +424,29 @@ function IncomeShapeSelector({ planningDiscountPct, onSelect }: {
             </button>
           )
         })}
-        {!active && (
+        {active ? (
+          <Info caption={active.label}>
+            <p>{active.blurb}</p>
+            <p>This sets the planning discount rate to {active.planningDiscountPct}% — the assumed growth of your
+              unspent coins used for budgeting. Lower = cautious early spending with a rising tail; higher =
+              more income now, but the tail can fall away if Bitcoin underdelivers late.</p>
+          </Info>
+        ) : (
           <span className="px-3 py-1.5 text-xs rounded border border-accent/50 text-accent-soft">
             Custom
           </span>
         )}
+        <label className="flex items-center gap-1.5 text-xs text-muted ml-2">
+          Fine-tune
+          <input
+            type="number"
+            value={planningDiscountPct}
+            onChange={e => onSelect(Number(e.target.value))}
+            className="w-16 bg-card border border-border rounded px-2 py-1 text-sm tabular-nums focus:outline-none focus:border-accent"
+          />
+          %
+        </label>
       </div>
-      {active && <p className="text-xs text-muted mt-1">{active.blurb}</p>}
     </div>
   )
 }
@@ -427,6 +494,10 @@ function PlanView({ plan, input }: { plan: ForwardPlanResult; input: DrawdownInp
         `(median across ${pauses.seeds} replays; ${Math.round(pauses.shareOfSeedsWithPause * 100)}% of replays paused at least once). ` +
         'Paused months are not lost — the skipped Bitcoin is paid out on top of later withdrawals when conditions improve.'
 
+  // Method notes for the (i) popover: engine warnings minus the price-anchor
+  // line, which the "How to read this chart" popover already states.
+  const methodNotes = plan.warnings.filter(w => !w.startsWith('Forward projection: anchored'))
+
   // Tail collapse on the forward stitched path — same detector as the backtest.
   const collapse = detectTailCollapse(rows.map(r => r.actualFiat), rows.length)
 
@@ -456,19 +527,7 @@ function PlanView({ plan, input }: { plan: ForwardPlanResult; input: DrawdownInp
       </div>
 
       {/* ── The one chart: income (left axis) + balance (right axis) ── */}
-      <PlanChart stitched={stitched} smooth={smooth} initiationDate={input.initiationDate} />
-      <p className="text-xs text-muted -mt-4">
-        Solid lines: one plausible future — Bitcoin's long-term growth trend with real historical
-        cycle ups and downs replayed along it. Dashed lines: growth trend only, no cycles — the
-        comparison floor. This is a planning projection, not a price forecast.
-        Anchored to today's price ({fmt$(plan.spotPrice)}, {plan.anchorMonth}).
-      </p>
-
-      {/* ── Pause note ── */}
-      <div className="text-xs bg-card-soft rounded p-3 border border-border text-slate-200">
-        <span className="font-semibold">When Bitcoin is weak: </span>
-        <span className="text-muted">{pauseNote}</span>
-      </div>
+      <PlanChart stitched={stitched} smooth={smooth} initiationDate={input.initiationDate} spotPrice={plan.spotPrice} anchorMonth={plan.anchorMonth} pauseNote={pauseNote} methodNotes={methodNotes} />
 
       {/* ── Tail collapse warning (conditional) ── */}
       {collapse && (
@@ -482,15 +541,6 @@ function PlanView({ plan, input }: { plan: ForwardPlanResult; input: DrawdownInp
           </p>
         </div>
       )}
-
-      {plan.warnings.length > 0 && (
-        <details className="text-xs text-muted">
-          <summary className="cursor-pointer hover:text-slate-200">How this projection is built ({plan.warnings.length} notes)</summary>
-          <div className="mt-2 space-y-1 bg-card-soft rounded p-3 border border-border">
-            {plan.warnings.map((w, i) => <div key={i}>⚠ {w}</div>)}
-          </div>
-        </details>
-      )}
     </div>
   )
 }
@@ -502,10 +552,14 @@ function PlanView({ plan, input }: { plan: ForwardPlanResult; input: DrawdownInp
  * here — both lines are real simulated months to the planning age, so the
  * chart stops where the plan stops.
  */
-function PlanChart({ stitched, smooth, initiationDate }: {
+function PlanChart({ stitched, smooth, initiationDate, spotPrice, anchorMonth, pauseNote, methodNotes }: {
   stitched: ForwardPlanResult['stitched']
   smooth: ForwardPlanResult['smooth']
   initiationDate: string
+  spotPrice: number
+  anchorMonth: string
+  pauseNote: string
+  methodNotes: string[]
 }) {
   const [initY, initM] = initiationDate.split('-').map(Number)
   const chartData = stitched.rows.map((r, i) => ({
@@ -553,7 +607,7 @@ function PlanChart({ stitched, smooth, initiationDate }: {
           </ComposedChart>
         </ResponsiveContainer>
       </div>
-      <div className="flex flex-wrap gap-x-4 gap-y-1 mt-2 text-xs text-muted">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-2 text-xs text-muted">
         <span className="inline-flex items-center gap-1.5">
           <span className="inline-block w-3 h-0.5 rounded" style={{ background: '#fbbf24' }} /> monthly income
         </span>
@@ -561,6 +615,24 @@ function PlanChart({ stitched, smooth, initiationDate }: {
           <span className="inline-block w-3 h-0.5 rounded" style={{ background: '#38bdf8' }} /> BTC balance
         </span>
         <span>solid = cycles replayed · dashed = trend only</span>
+        <Info caption="How to read this chart">
+          <p>
+            Solid lines: one plausible future — Bitcoin's long-term growth trend with real historical cycle ups
+            and downs replayed along it. Dashed lines: the growth trend alone, no cycles — the comparison floor.
+          </p>
+          <p>
+            This is a planning projection, not a price forecast. It is anchored to today's price
+            ({fmt$(spotPrice)}, {anchorMonth}).
+          </p>
+        </Info>
+        <Info caption="When Bitcoin is weak">
+          <p>{pauseNote}</p>
+        </Info>
+        {methodNotes.length > 0 && (
+          <Info caption="How this projection is built">
+            {methodNotes.map((w, i) => <p key={i}>{w}</p>)}
+          </Info>
+        )}
       </div>
     </div>
   )
@@ -581,9 +653,12 @@ function BacktestView({ result, planningAge, initiationDate }: { result: Backtes
       </div>
 
       {result.warnings.length > 0 && (
-        <div className="text-xs text-accent-soft bg-card-soft rounded p-2 border border-border">
-          {result.warnings.map((w, i) => <div key={i}>⚠ {w}</div>)}
-        </div>
+        <details className="text-xs text-muted">
+          <summary className="cursor-pointer hover:text-slate-200">Method notes ({result.warnings.length})</summary>
+          <div className="mt-2 space-y-1 bg-card-soft rounded p-3 border border-border">
+            {result.warnings.map((w, i) => <div key={i}>⚠ {w}</div>)}
+          </div>
+        </details>
       )}
 
       {collapse && (
@@ -717,14 +792,13 @@ function tailCollapseSummary(result: BacktestResult): {
   return count > 0 ? { count, total: result.windows.length, worstPeak, worstTail } : null
 }
 
-function WindowsView({ backtest, planningAge, initiationDate, inflationPct }: {
+function WindowsView({ backtest, initiationDate, inflationPct }: {
   backtest: BacktestResult
   planningAge: number
   initiationDate: string
   inflationPct: number
 }) {
   const [inflationAdjusted, setInflationAdjusted] = useState(true)
-  void planningAge // retained in props for symmetry with BacktestView
 
   // (a) BTC income per month — the strategy's real output, price-free. Pauses
   // show as gaps toward zero, deferred-pool payback as bumps. No price
@@ -748,11 +822,20 @@ function WindowsView({ backtest, planningAge, initiationDate, inflationPct }: {
       <section>
         <FanChart
           title="Monthly income in Bitcoin"
-          subtitle="How much BTC the strategy pays out each month, across historical windows — no price assumption. Percentile bands (p10–p90 outer, p25–p75 inner), mean line."
+          subtitle="How much BTC the strategy pays out each month, across historical windows."
           data={incomeBtcFan}
           format={v => v.toFixed(5)}
           unit="BTC"
           initiationDate={initiationDate}
+          info={
+            <Info caption="The assumption-free view">
+              <p>
+                This chart needs no price assumption at all — it shows the strategy's real output in coins.
+                Pauses in weak markets read as dips toward zero; the payback of skipped coins reads as bumps.
+                Percentile bands (p10–p90 outer, p25–p75 inner) plus mean line, across the historical windows.
+              </p>
+            </Info>
+          }
         />
         <YearlyPercentileTable
           fan={incomeBtcFan}
@@ -768,17 +851,19 @@ function WindowsView({ backtest, planningAge, initiationDate, inflationPct }: {
           <h3 className="text-sm font-semibold text-slate-200">
             What that could be worth in dollars {inflationAdjusted ? `(real, ${inflationPct}% inflation-adjusted)` : '(nominal)'}
           </h3>
+          <Info caption="A growth assumption, not a forecast">
+            <p>
+              Each month's BTC income valued at that month's projected price — the dollar figures assume Bitcoin
+              keeps growing along the fitted power-law corridor. That is a growth assumption, not a forecast;
+              the BTC chart above is the assumption-free view. Log scale.
+            </p>
+          </Info>
           <label className="flex items-center gap-1 text-xs text-muted cursor-pointer select-none">
             <input type="checkbox" checked={inflationAdjusted} onChange={e => setInflationAdjusted(e.target.checked)}
               className="accent-amber-500" />
             Inflation adjusted
           </label>
         </div>
-        <p className="text-xs text-muted mb-2">
-          Each month's BTC income valued at that month's projected price. The dollar figures assume Bitcoin
-          keeps growing along the fitted power-law corridor — a growth assumption, not a forecast; the BTC
-          chart above is the assumption-free view. Log scale.
-        </p>
         <FanChart
           title=""
           subtitle=""
@@ -868,6 +953,9 @@ interface FanChartProps {
   format: (v: number) => string
   unit: string
   initiationDate: string
+  /** Optional (i) popover rendered next to the title — long explanations live
+   *  there instead of in a permanent subtitle paragraph. */
+  info?: ReactNode
   /** Log-scale rendering for nominal series spanning orders of magnitude.
    *  Implemented by pre-transforming values to log10 (recharts can't stack
    *  bands on a log axis); tick labels are mapped back to $. */
@@ -891,7 +979,7 @@ const FAN_COLORS = {
   p10: '#f472b6',  // pink — bad-case lower bound
 } as const
 
-function FanChart({ title, subtitle, data, format, unit, initiationDate, logScale }: FanChartProps) {
+function FanChart({ title, subtitle, data, format, unit, initiationDate, info, logScale }: FanChartProps) {
   // Label every ~2 years with the calendar year derived from initiation.
   const [initY, initM] = initiationDate.split('-').map(Number)
   const tickYear = (month: number) => {
@@ -907,8 +995,12 @@ function FanChart({ title, subtitle, data, format, unit, initiationDate, logScal
     : format
   return (
     <div>
-      <h3 className="text-sm font-semibold text-slate-200">{title}</h3>
-      <p className="text-xs text-muted mb-2">{subtitle}</p>
+      {title && (
+        <h3 className="text-sm font-semibold text-slate-200 inline-flex items-center gap-1.5">
+          {title}{info}
+        </h3>
+      )}
+      {subtitle && <p className="text-xs text-muted mb-2">{subtitle}</p>}
       <div className="h-64 w-full">
         <ResponsiveContainer>
           <ComposedChart data={chartData} margin={{ top: 4, right: 12, bottom: 4, left: 8 }}>
@@ -994,10 +1086,16 @@ function WindowTrajectoriesChart({ windows, historyMonths, initiationDate }: {
   return (
     <div>
       <h3 className="text-sm font-semibold text-slate-200">Income trajectory per window</h3>
-      <p className="text-xs text-muted mb-2">
-        One line per historical window: monthly income valued at today's spot, over the {historyMonths} months
-        of real observed history. Lines stop where the data stops — the model-extended tail beyond this is a
-        growth assumption, not evidence. Legend shows each window's historical start (paths are rebased to today's price).
+      <p className="text-xs text-muted mb-2 inline-flex items-center gap-1.5">
+        One line per historical window — monthly income valued at today's spot, over real observed history only.
+        Lines stop where the data stops.
+        <Info caption="Why the lines stop">
+          <p>
+            Each window replays what actually happened from its start month. Beyond the observed data the engine
+            extends prices at the fitted power-law rate — a growth assumption, not evidence — so those months are
+            not drawn here. Legend labels show each window's historical start; paths are rebased to today's price.
+          </p>
+        </Info>
       </p>
       <div className="h-64 w-full">
         <ResponsiveContainer>
