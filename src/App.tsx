@@ -8,6 +8,7 @@ import {
   DEFAULT_CYCLE_CONFIG, type DrawdownInput, type BacktestResult, type BacktestWindowResult, type PhaseInfo,
   type ReviewLog, type ReviewEntry,
   INCOME_SHAPE_PRESETS, presetForDiscount, detectTailCollapse,
+  runForwardPlan, type ForwardPlanResult,
 } from './engine'
 import {
   ResponsiveContainer, ComposedChart, Area, Line, XAxis, YAxis, Tooltip, CartesianGrid,
@@ -42,9 +43,10 @@ export default function App() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [backtest, setBacktest] = useState<BacktestResult | null>(null)
+  const [forwardPlan, setForwardPlan] = useState<ForwardPlanResult | null>(null)
   const [reviewLog, setReviewLog] = useState<ReviewLog>(() => loadReviewLog())
   const [phase, setPhase] = useState<PhaseInfo>(() => inferPhase(input))
-  const [tab, setTab] = useState<'windows' | 'backtest' | 'review'>('backtest')
+  const [tab, setTab] = useState<'plan' | 'windows' | 'backtest' | 'review'>('plan')
 
   // Autosave the scenario to localStorage on every change. This is the
   // same-browser store; cross-device restore uses the JSON export below.
@@ -79,6 +81,13 @@ export default function App() {
     setPhase(inferPhase(input))
     const result = runBacktest(input, bmriData, DEFAULT_CYCLE_CONFIG, 8)
     setBacktest(result)
+    // Forward plan: same live data, one deterministic seed. Pure + cheap
+    // (a few hundred months per stitched run, 9 runs incl. the pause sweep).
+    try {
+      setForwardPlan(runForwardPlan(input, bmriData))
+    } catch {
+      setForwardPlan(null)
+    }
   }, [input, bmriData])
 
   // Two-stage timeline + pre-initiation projection (forward-looking, anchored to
@@ -249,16 +258,17 @@ export default function App() {
 
       <section className="mb-6">
         <div className="flex gap-1 mb-4 border-b border-border">
-          {(['backtest', 'windows', 'review'] as const).map(t => (
+          {(['plan', 'backtest', 'windows', 'review'] as const).map(t => (
             <button key={t} onClick={() => setTab(t)}
               className={`px-3 py-2 text-sm capitalize border-b-2 transition-colors ${
                 tab === t ? 'border-accent text-accent' : 'border-transparent text-muted hover:text-slate-200'
               }`}>
-              {t === 'windows' ? 'Windows' : t}
+              {t === 'plan' ? 'Your plan' : t === 'windows' ? 'Windows' : t}
             </button>
           ))}
         </div>
 
+        {tab === 'plan' && forwardPlan && <PlanView plan={forwardPlan} input={input} />}
         {tab === 'backtest' && backtest && <BacktestView result={backtest} planningAge={input.planningAge} initiationDate={input.initiationDate} />}
         {tab === 'windows' && backtest && backtest.windows.length > 0 && (
           <WindowsView backtest={backtest} planningAge={input.planningAge} initiationDate={input.initiationDate} inflationPct={inflationPct} />
@@ -370,6 +380,188 @@ function IncomeShapeSelector({ planningDiscountPct, onSelect }: {
         )}
       </div>
       {active && <p className="text-xs text-muted mt-1">{active.blurb}</p>}
+    </div>
+  )
+}
+
+/**
+ * PlanView — the forward "what do I get?" tab. Leads with the monthly income
+ * answer, then the shape in plain words, then ONE combined chart (income at
+ * that month's projected price + BTC balance), then the pause note and the
+ * tail-collapse warning. All numbers come from the stitched projection
+ * (power-law trend + replayed historical cycle blocks); the smooth trend-only
+ * path is drawn dashed as the no-cycles comparison, never as the headline.
+ */
+function PlanView({ plan, input }: { plan: ForwardPlanResult; input: DrawdownInput }) {
+  const { stats, stitched, smooth } = plan
+  const rows = stitched.rows
+
+  // Shape-in-words: compare the two ends of the plan. The thresholds are
+  // deliberately coarse — this sentence is orientation, not measurement.
+  const start = stats.startingMonthlyIncome
+  const end = stats.finalYearMonthlyIncome
+  const shape = start > 0 && end > 0
+    ? end >= start * 1.2 ? 'rises toward the later years'
+    : end <= start / 1.2 ? 'is higher at the start and tapers off'
+    : 'stays roughly level'
+    : end > start ? 'rises toward the later years' : 'tapers off toward the later years'
+
+  const finalBtc = stitched.summary.finalBtcBalance
+  const retentionBtc = input.btcBalance * (input.retentionPct / 100)
+  const endPhrase = input.retentionPct > 0 && finalBtc <= retentionBtc * 1.001
+    ? `${input.retentionPct}% kept aside as agreed`
+    : finalBtc > 0.00000001
+      ? `${btc(finalBtc)} left at age ${input.planningAge}`
+      : `stack fully used by age ${input.planningAge} — as designed`
+
+  // Pause note, aggregated across the engine's 8-seed sweep so one lucky seed
+  // can't claim "never pauses". A full pause only triggers in an extreme crash
+  // (BMRI in the teens); replayed history rarely produces it — say so honestly.
+  const pauses = stats.pauses
+  const pauseNote = pauses.seeds === 0
+    ? 'This projection ran on a simplified flat-price path, so the pause behaviour of the real strategy is not shown here.'
+    : pauses.shareOfSeedsWithPause === 0
+      ? 'Full pauses are rare — they only trigger in an extreme crash, and none occurred in the replayed cycles. ' +
+        'Withdrawals still shrink automatically whenever Bitcoin is weak, and any skipped amount is paid out on top of later withdrawals when conditions improve.'
+      : `In the replayed historical cycles, withdrawals were fully paused in about ${Math.round(pauses.medianMonths)} month${Math.round(pauses.medianMonths) === 1 ? '' : 's'} ` +
+        `(median across ${pauses.seeds} replays; ${Math.round(pauses.shareOfSeedsWithPause * 100)}% of replays paused at least once). ` +
+        'Paused months are not lost — the skipped Bitcoin is paid out on top of later withdrawals when conditions improve.'
+
+  // Tail collapse on the forward stitched path — same detector as the backtest.
+  const collapse = detectTailCollapse(rows.map(r => r.actualFiat), rows.length)
+
+  const depletionAge = stitched.summary.depletionAgeFraction
+
+  return (
+    <div className="space-y-6">
+      {/* ── Headline: what do I get monthly ── */}
+      <div>
+        <p className="text-lg text-slate-100">
+          About <span className="font-bold text-accent tabular-nums">{fmt$(start)}</span> a month to start.
+        </p>
+        <p className="text-sm text-muted mt-1">
+          Over the plan your income {shape} — about {fmt$(end)} a month in the final year —
+          with {endPhrase}.
+        </p>
+      </div>
+
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <Card label="Monthly income, first year" value={fmt$(start)} />
+        <Card label="Monthly income, final year" value={fmt$(end)} />
+        <Card label={`BTC left at ${input.planningAge}`} value={finalBtc > 0.00000001 ? btc(finalBtc) : '—'}
+          title={input.retentionPct > 0 ? 'The retention floor: this much is never spent' : 'Designed to amortize to zero at the planning age'} />
+        <Card label="Stack lasts until"
+          value={depletionAge !== null ? `age ${depletionAge.toFixed(1)}` : `age ${input.planningAge}+`}
+          tone={depletionAge !== null && depletionAge < input.planningAge - 1 ? 'danger' : 'success'} />
+      </div>
+
+      {/* ── The one chart: income (left axis) + balance (right axis) ── */}
+      <PlanChart stitched={stitched} smooth={smooth} initiationDate={input.initiationDate} />
+      <p className="text-xs text-muted -mt-4">
+        Solid lines: one plausible future — Bitcoin's long-term growth trend with real historical
+        cycle ups and downs replayed along it. Dashed lines: growth trend only, no cycles — the
+        comparison floor. This is a planning projection, not a price forecast.
+        Anchored to today's price ({fmt$(plan.spotPrice)}, {plan.anchorMonth}).
+      </p>
+
+      {/* ── Pause note ── */}
+      <div className="text-xs bg-card-soft rounded p-3 border border-border text-slate-200">
+        <span className="font-semibold">When Bitcoin is weak: </span>
+        <span className="text-muted">{pauseNote}</span>
+      </div>
+
+      {/* ── Tail collapse warning (conditional) ── */}
+      {collapse && (
+        <div className="text-xs bg-danger/10 border border-danger/40 rounded p-3 text-slate-200">
+          <div className="font-semibold text-danger mb-1">⚠ Income falls off a cliff late in this plan</div>
+          <p className="text-muted">
+            On this projection your monthly income peaks around {fmt$(collapse.peakMonthly)} but falls to about{' '}
+            {fmt$(collapse.tailMonthly)} with years of the plan still left — the signature of front-loading
+            (a high planning discount rate). Choosing <span className="text-slate-200">"More income later"</span>{' '}
+            in the scenario above makes the tail grow instead, at the cost of smaller withdrawals early on.
+          </p>
+        </div>
+      )}
+
+      {plan.warnings.length > 0 && (
+        <details className="text-xs text-muted">
+          <summary className="cursor-pointer hover:text-slate-200">How this projection is built ({plan.warnings.length} notes)</summary>
+          <div className="mt-2 space-y-1 bg-card-soft rounded p-3 border border-border">
+            {plan.warnings.map((w, i) => <div key={i}>⚠ {w}</div>)}
+          </div>
+        </details>
+      )}
+    </div>
+  )
+}
+
+/**
+ * The single Plan chart: monthly income at that month's projected price (left
+ * axis, $) and BTC balance (right axis), stitched solid vs smooth dashed.
+ * Linear scales: unlike the backtest fan there is no model-assumption tail
+ * here — both lines are real simulated months to the planning age, so the
+ * chart stops where the plan stops.
+ */
+function PlanChart({ stitched, smooth, initiationDate }: {
+  stitched: ForwardPlanResult['stitched']
+  smooth: ForwardPlanResult['smooth']
+  initiationDate: string
+}) {
+  const [initY, initM] = initiationDate.split('-').map(Number)
+  const chartData = stitched.rows.map((r, i) => ({
+    month: i,
+    incomeStitched: Math.max(r.actualFiat, 0),
+    incomeSmooth: smooth.rows[i] ? Math.max(smooth.rows[i]!.actualFiat, 0) : undefined,
+    balanceStitched: r.endBtc,
+    balanceSmooth: smooth.rows[i]?.endBtc,
+  }))
+  const tickYear = (month: number) => {
+    const total = (initY ?? 0) * 12 + (initM ?? 1) - 1 + month
+    return String(Math.floor(total / 12))
+  }
+  return (
+    <div>
+      <h3 className="text-sm font-semibold text-slate-200">Your income and Bitcoin balance over the plan</h3>
+      <p className="text-xs text-muted mb-2">Monthly income at that month's projected price (left, $) · balance (right, BTC)</p>
+      <div className="h-72 w-full">
+        <ResponsiveContainer>
+          <ComposedChart data={chartData} margin={{ top: 4, right: 12, bottom: 4, left: 8 }}>
+            <CartesianGrid stroke="#334155" strokeDasharray="3 3" opacity={0.4} />
+            <XAxis dataKey="month" tickFormatter={tickYear} tick={{ fontSize: 11, fill: '#94a3b8' }}
+              interval={23} stroke="#475569" />
+            <YAxis yAxisId="income" tickFormatter={v => fmt$(v as number)} tick={{ fontSize: 11, fill: '#94a3b8' }}
+              width={70} stroke="#475569" />
+            <YAxis yAxisId="balance" orientation="right" tickFormatter={v => (v as number).toFixed(2)}
+              tick={{ fontSize: 11, fill: '#94a3b8' }} width={50} stroke="#475569" />
+            <Tooltip
+              contentStyle={{ background: '#1e293b', border: '1px solid #334155', fontSize: 12 }}
+              labelFormatter={m => `Month ${m} (${tickYear(m as number)})`}
+              formatter={(value: number, name: string) => {
+                switch (name) {
+                  case 'incomeStitched': return [fmt$(value), 'income (cycles replayed)']
+                  case 'incomeSmooth': return [fmt$(value), 'income (trend only)']
+                  case 'balanceStitched': return [`${value.toFixed(4)} BTC`, 'balance (cycles replayed)']
+                  case 'balanceSmooth': return [`${value.toFixed(4)} BTC`, 'balance (trend only)']
+                  default: return [value, name]
+                }
+              }}
+            />
+            <Line yAxisId="income" dataKey="incomeStitched" stroke="#fbbf24" dot={false} strokeWidth={2} name="incomeStitched" />
+            <Line yAxisId="income" dataKey="incomeSmooth" stroke="#fbbf24" strokeOpacity={0.55} strokeDasharray="5 4" dot={false} strokeWidth={1.25} name="incomeSmooth" />
+            <Line yAxisId="balance" dataKey="balanceStitched" stroke="#38bdf8" dot={false} strokeWidth={1.5} name="balanceStitched" />
+            <Line yAxisId="balance" dataKey="balanceSmooth" stroke="#38bdf8" strokeOpacity={0.55} strokeDasharray="5 4" dot={false} strokeWidth={1} name="balanceSmooth" />
+          </ComposedChart>
+        </ResponsiveContainer>
+      </div>
+      <div className="flex flex-wrap gap-x-4 gap-y-1 mt-2 text-xs text-muted">
+        <span className="inline-flex items-center gap-1.5">
+          <span className="inline-block w-3 h-0.5 rounded" style={{ background: '#fbbf24' }} /> monthly income
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="inline-block w-3 h-0.5 rounded" style={{ background: '#38bdf8' }} /> BTC balance
+        </span>
+        <span>solid = cycles replayed · dashed = trend only</span>
+      </div>
     </div>
   )
 }
