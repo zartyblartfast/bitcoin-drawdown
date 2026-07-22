@@ -5,6 +5,7 @@ export { computeMonthlyWithdrawal, computeArvaTarget, arvaMonthlyRate } from './
 export { runDrawdown, inferPhase, horizonMonths } from './simulator.js'
 export { deriveTimeline, parseYearMonth, monthsBetweenYm, type Timeline } from './timeline.js'
 export { runBacktest, resampleToMonthEnd, rebasePricePath, extendWithPowerLaw, buildPreInitiationPath } from './backtest.js'
+export { runForwardPlan, type ForwardPlanResult } from './forwardPlan.js'
 export { marketStateAt, selectHistoricalStarts } from './marketState.js'
 export { buildFanSeries, buildFanTooltipRows, buildWindowSeries, type FanPoint, type FanTooltipRow } from './fanChart.js'
 export { fitPowerLaw, trendPriceAt, impliedAnnualGrowth, monthlyLogStep } from './powerLaw.js'
