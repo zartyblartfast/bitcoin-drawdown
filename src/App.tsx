@@ -258,12 +258,12 @@ export default function App() {
 
       <section className="mb-6">
         <div className="flex gap-1 mb-4 border-b border-border">
-          {(['plan', 'backtest', 'windows', 'review'] as const).map(t => (
+          {(['plan', 'windows', 'backtest', 'review'] as const).map(t => (
             <button key={t} onClick={() => setTab(t)}
               className={`px-3 py-2 text-sm capitalize border-b-2 transition-colors ${
                 tab === t ? 'border-accent text-accent' : 'border-transparent text-muted hover:text-slate-200'
               }`}>
-              {t === 'plan' ? 'Your plan' : t === 'windows' ? 'Windows' : t}
+              {t === 'plan' ? 'Your plan' : t === 'windows' ? 'Income ranges' : t}
             </button>
           ))}
         </div>
@@ -569,20 +569,10 @@ function PlanChart({ stitched, smooth, initiationDate }: {
 function BacktestView({ result, planningAge, initiationDate }: { result: BacktestResult; planningAge: number; initiationDate: string }) {
   const s = result.summary
   const comparison = currentPriceComparison(result)
-  const onTargetCount = result.windows.filter(w => classifyWindow(w, planningAge) === 'on_target').length
-  const earlyCount = result.windows.filter(w => classifyWindow(w, planningAge) === 'early').length
-  const intactCount = result.windows.length - onTargetCount - earlyCount
   const collapse = tailCollapseSummary(result)
   return (
     <div className="space-y-6">
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-        {/* Count non-early (intact + on-target) as success, matching the table's
-            outcome column: with retention 0% every window is DESIGNED to hit zero
-            at the plan age, so "intact only" would always read 0/N and treat
-            on-target amortization as failure. */}
-        <Card label="Stack lasts to plan age" value={`${intactCount + onTargetCount}/${result.windows.length}`}
-          title="Counts windows not exhausted early (intact + on-target amortization)"
-          tone={earlyCount > 0 ? 'danger' : 'success'} />
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
         <Card label="Avg monthly @ current price" value={fmt$(comparison.avg)} />
         <Card label="Min monthly @ current price" value={fmt$(comparison.min)} />
         <Card label="Max monthly @ current price" value={fmt$(comparison.max)} />
@@ -610,21 +600,8 @@ function BacktestView({ result, planningAge, initiationDate }: { result: Backtes
         </div>
       )}
 
-      {s.depletionAges.length > 0 && (
-        <div>
-          <h3 className="text-sm font-semibold text-slate-200 mb-1">Stack exhausted at age (across windows)</h3>
-          <p className="text-xs text-muted tabular-nums">{s.depletionAges.join(', ')}</p>
-          <p className="text-xs text-muted mt-1">
-            With retention 0%, the coin-denominated ARVA is designed to amortize the stack to zero by the
-            planning age — reaching zero near the target is the plan working, not failing. Amber = exhausted
-            within 12 months of the planning age (on-target amortization: the annuity endgame rounding plus
-            deferred-pool payback of paused months); red = exhausted materially early (real shortfall).
-          </p>
-        </div>
-      )}
-
       {result.windows.length > 0 && (
-        <WindowTrajectoriesChart windows={result.windows} initiationDate={initiationDate} />
+        <WindowTrajectoriesChart windows={result.windows} historyMonths={result.historyMonths} initiationDate={initiationDate} />
       )}
 
       <div className="overflow-x-auto">
@@ -983,12 +960,16 @@ function FanChart({ title, subtitle, data, format, unit, initiationDate, logScal
 /**
  * Per-window income trajectories: one line per historical window, monthly income
  * valued at today's spot (same basis as the "Avg/mo @ current price" cards).
- * Union-of-months chart rows: each window keeps its own length, so an exhausted
- * window's line simply stops (no zero-padding) — unlike the fan charts, where
- * percentiles rest on shrinking samples, here each line is fully visible.
+ * CUT AT THE END OF REAL HISTORY: months beyond the observed data are a
+ * model-assumption tail (power-law extension + carried-forward signal), not
+ * evidence — drawing them as if they were data is misleading, so every line
+ * stops at the last real month. The x-axis ends there too.
  */
-function WindowTrajectoriesChart({ windows, initiationDate }: {
+function WindowTrajectoriesChart({ windows, historyMonths, initiationDate }: {
   windows: BacktestWindowResult[]
+  /** Month-end observations in the real history — rows past this are the
+   *  power-law-extended tail and must not be drawn as evidence. */
+  historyMonths: number
   initiationDate: string
 }) {
   const [initY, initM] = initiationDate.split('-').map(Number)
@@ -996,16 +977,24 @@ function WindowTrajectoriesChart({ windows, initiationDate }: {
     const total = (initY ?? 0) * 12 + (initM ?? 1) - 1 + month
     return String(Math.floor(total / 12))
   }
+  // Cut every window at the end of real history. All windows replay the same
+  // history from different start offsets, so one bound applies to all; a
+  // window shorter than that (short horizon) keeps its own length.
+  const cutWindows = windows.map(w => ({
+    ...w,
+    result: { ...w.result, rows: w.result.rows.slice(0, Math.max(1, historyMonths)) },
+  }))
   // Income valued at today's spot — same basis as the "Avg/mo @ current price"
   // cards (current price = row[0].btcPrice of the rebased path, shared by all windows).
   const currentPrice = windows[0]?.result.rows[0]?.btcPrice ?? 0
-  const chartData = buildWindowSeries(windows, row => row.actualBtc * currentPrice)
+  const chartData = buildWindowSeries(cutWindows, row => row.actualBtc * currentPrice)
   return (
     <div>
       <h3 className="text-sm font-semibold text-slate-200">Income trajectory per window</h3>
       <p className="text-xs text-muted mb-2">
-        One line per historical window: monthly income valued at today's spot. Exhausted windows stop;
-        legend shows each window's historical start (provenance — paths are rebased to today's price).
+        One line per historical window: monthly income valued at today's spot, over the {historyMonths} months
+        of real observed history. Lines stop where the data stops — the model-extended tail beyond this is a
+        growth assumption, not evidence. Legend shows each window's historical start (paths are rebased to today's price).
       </p>
       <div className="h-64 w-full">
         <ResponsiveContainer>
@@ -1023,7 +1012,7 @@ function WindowTrajectoriesChart({ windows, initiationDate }: {
                 return [fmt$(value), windows[idx]?.startLabel.slice(0, 7) ?? name]
               }}
             />
-            {windows.map((_, i) => (
+            {cutWindows.map((_, i) => (
               <Line key={i} dataKey={`w${i}`} stroke={WINDOW_COLORS[i % WINDOW_COLORS.length]}
                 dot={false} strokeWidth={1.5} connectNulls={false} name={`w${i}`} />
             ))}

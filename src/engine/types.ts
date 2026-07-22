@@ -214,6 +214,12 @@ export interface BacktestResult {
   }
   /** The cycle config used for this backtest. */
   cycleConfig: CycleConfig
+  /**
+   * Number of month-end observations in the price history used. Windows are
+   * power-law-extended beyond this point — UI layers must not present rows
+   * past historyMonths as observed evidence (e.g. trajectory charts cut here).
+   */
+  historyMonths: number
   warnings: string[]
 }
 

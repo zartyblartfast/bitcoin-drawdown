@@ -117,7 +117,7 @@ export function runBacktest(
   const warnings: string[] = []
   const history = resampleToMonthEnd(bmriData.history)
   if (history.length === 0) {
-    return { currentRegime: 'neutral', matchingWindows: 0, windows: [], summary: emptyBacktestSummary(), cycleConfig: config, warnings: ['Empty BMRI history.'] }
+    return { currentRegime: 'neutral', matchingWindows: 0, windows: [], summary: emptyBacktestSummary(), cycleConfig: config, historyMonths: 0, warnings: ['Empty BMRI history.'] }
   }
 
   // Determine current regime from the latest BMRI point.
@@ -139,7 +139,7 @@ export function runBacktest(
   const totalMonths = tl.drawdownMonths
   if (totalMonths <= 0) {
     warnings.push('Drawdown horizon is zero or negative months.')
-    return { currentRegime, matchingWindows: 0, windows: [], summary: emptyBacktestSummary(), cycleConfig: config, warnings }
+    return { currentRegime, matchingWindows: 0, windows: [], summary: emptyBacktestSummary(), cycleConfig: config, historyMonths: history.length, warnings }
   }
   // Tail extension: beyond available history, grow prices at the fitted power-law
   // band's decaying rate (beta/t) instead of freezing flat. A flat tail made every
@@ -266,6 +266,7 @@ export function runBacktest(
       monthsFullyDeferredAvg: totalMonthsDeferred / n,
     },
     cycleConfig: config,
+    historyMonths: history.length,
     warnings,
   }
 }
