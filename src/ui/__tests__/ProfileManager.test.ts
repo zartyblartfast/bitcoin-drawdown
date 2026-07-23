@@ -30,4 +30,17 @@ describe('ProfileManager', () => {
 
     for (const label of ['Export current profile', 'Reset anyway', 'Cancel']) expect(html).toContain(label)
   })
+
+  it('offers a delete control for an inactive saved profile', () => {
+    const html = renderToStaticMarkup(createElement(ProfileManager, {
+      activeProfileId: 'plan-a',
+      profiles: [
+        { id: 'plan-a', name: 'Active plan', createdAt: '2026-07-23T00:00:00.000Z', updatedAt: '2026-07-24T00:00:00.000Z' },
+        { id: 'plan-b', name: 'Archived plan', createdAt: '2026-07-23T00:00:00.000Z', updatedAt: '2026-07-24T00:00:00.000Z' },
+      ],
+      reviewEventCounts: {}, onOpen: () => {}, onNew: () => {}, onDuplicate: () => {}, onRename: () => {}, onExport: () => {}, onImport: () => {}, onDelete: () => {},
+    }))
+
+    expect(html).toContain('aria-label="Delete Archived plan"')
+  })
 })

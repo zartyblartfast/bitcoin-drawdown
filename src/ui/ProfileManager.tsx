@@ -48,11 +48,12 @@ export function ProfileManager({ activeProfileId, profiles, reviewEventCounts, o
       </div>
     </div>}
     <ul className="mt-3 grid gap-2 sm:grid-cols-2" aria-label="Saved profiles">
-      {profiles.map(profile => <li key={profile.id}>
-        <button onClick={() => onOpen(profile.id)} className={`w-full rounded border p-3 text-left ${profile.id === activeProfileId ? 'border-accent bg-accent/10' : 'border-border hover:border-accent'}`}>
+      {profiles.map(profile => <li key={profile.id} className="flex gap-2">
+        <button onClick={() => onOpen(profile.id)} className={`flex-1 rounded border p-3 text-left ${profile.id === activeProfileId ? 'border-accent bg-accent/10' : 'border-border hover:border-accent'}`}>
           <span className="block text-body font-medium text-slate-100">{profile.name}{profile.id === activeProfileId ? ' · Active profile' : ''}</span>
           <span className="block text-small text-muted">Updated {new Date(profile.updatedAt).toLocaleDateString()} · {reviewEventCounts[profile.id] ?? 0} Review events</span>
         </button>
+        {profile.id !== activeProfileId && <button aria-label={`Delete ${profile.name}`} onClick={() => onDelete(profile.id)} className="rounded border border-border px-3 text-small text-muted hover:border-danger hover:text-danger">Delete</button>}
       </li>)}
     </ul>
   </section>
