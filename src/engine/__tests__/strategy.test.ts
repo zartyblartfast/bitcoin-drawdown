@@ -1,8 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { computeMonthlyWithdrawal, computeArvaTarget, arvaMonthlyRate } from '../strategy.js'
 import type { DrawdownInput, CycleSignal } from '../types.js'
-import { DEFAULT_CYCLE_CONFIG } from '../types.js'
-import { computeCycleSignal } from '../cycleSignal.js'
 
 const neutralSignal: CycleSignal = {
   regime: 'neutral',

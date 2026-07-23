@@ -29,6 +29,12 @@ export function monthsBetweenYm(
 }
 
 /** Derived timeline for a scenario. */
+export interface PlannedDrawdownHorizon {
+  startMonth: string
+  endMonth: string
+  months: number
+}
+
 export interface Timeline {
   /** Pre-initiation months: initiationDate − preInitiationDate (≥ 0). */
   preInitiationMonths: number
@@ -83,5 +89,15 @@ export function deriveTimeline(input: DrawdownInput): Timeline {
     initiationMonth,
     planningYear,
     planningMonth,
+  }
+}
+
+/** Known calendar arithmetic only: planned drawdown start through planning age. */
+export function plannedDrawdownHorizon(input: DrawdownInput): PlannedDrawdownHorizon {
+  const timeline = deriveTimeline(input)
+  return {
+    startMonth: input.initiationDate,
+    endMonth: `${timeline.planningYear}-${String(timeline.planningMonth).padStart(2, '0')}`,
+    months: timeline.drawdownMonths,
   }
 }

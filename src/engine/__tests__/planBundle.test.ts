@@ -35,6 +35,7 @@ describe('createPlanBundle', () => {
         id: 'plan-1',
         name: 'My drawdown plan',
         createdAt: '2026-07-23T12:00:00.000Z',
+        monitoring: null,
       },
       revisions: [{
         id: 'revision-1',
@@ -145,6 +146,27 @@ describe('validatePlanBundle', () => {
     expect(result.errors).toEqual(expect.arrayContaining([
       expect.stringContaining('ordered by effectiveMonth'),
     ]))
+  })
+
+  it('validates monitoring state strictly', () => {
+    const bundle = validBundle()
+    const monitored = {
+      ...bundle,
+      metadata: {
+        ...bundle.metadata,
+        monitoring: { startedAt: '2026-07-23T12:00:00.000Z', note: null },
+      },
+    }
+    expect(validatePlanBundle(monitored)).toEqual({ ok: true, errors: [] })
+
+    for (const monitoring of [
+      { startedAt: '', note: null },
+      { startedAt: 'not-an-iso-timestamp', note: null },
+      { startedAt: '2026-07-23T12:00:00.000Z', note: 1 },
+      {},
+    ]) {
+      expect(validatePlanBundle({ ...bundle, metadata: { ...bundle.metadata, monitoring } }).ok).toBe(false)
+    }
   })
 
   it('rejects a newer bundle version with a clear error', () => {

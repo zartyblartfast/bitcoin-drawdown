@@ -163,7 +163,7 @@ export function duplicateProfile(sourceId: string, options: DuplicateProfileOpti
   const library = loadProfileLibrary()
   if (!source || !library || library.profiles.some((profile) => profile.id === options.id)) return null
   const duplicate = JSON.parse(JSON.stringify(source)) as PlanBundle
-  duplicate.metadata = { id: options.id, name: options.name, createdAt: options.createdAt }
+  duplicate.metadata = { id: options.id, name: options.name, createdAt: options.createdAt, monitoring: source.metadata.monitoring }
   return createProfile(duplicate) ? duplicate : null
 }
 
@@ -175,7 +175,7 @@ export function importProfileIntoLibrary(text: string, options: DuplicateProfile
     return { bundle: null, errors: ['Imported profile needs a new ID, name, and ISO creation timestamp'] }
   }
   const imported = JSON.parse(JSON.stringify(result.bundle)) as PlanBundle
-  imported.metadata = { id: options.id, name: options.name, createdAt: options.createdAt }
+  imported.metadata = { id: options.id, name: options.name, createdAt: options.createdAt, monitoring: result.bundle.metadata.monitoring }
   return createProfile(imported)
     ? { bundle: imported, errors: [] }
     : { bundle: null, errors: ['Could not add imported profile to this browser library'] }

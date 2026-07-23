@@ -1,14 +1,21 @@
 import type { CycleRegime, DrawdownInput } from './types.js'
 import { validateDrawdownInput } from './config.js'
 
-export const CURRENT_PLAN_BUNDLE_VERSION = 1
+export const CURRENT_PLAN_BUNDLE_VERSION = 2
 
 export type ReviewEventKind = 'withdrawal' | 'no_withdrawal' | 'btc_added'
+
+export interface MonitoringState {
+  startedAt: string
+  note: string | null
+}
 
 export interface PlanMetadata {
   id: string
   name: string
   createdAt: string
+  /** Null until the user explicitly begins tracking this real-world plan. */
+  monitoring: MonitoringState | null
 }
 
 export interface ScenarioRevision {
@@ -123,6 +130,7 @@ export function createPlanBundle(
       id,
       name: ids.name ?? 'My Bitcoin drawdown plan',
       createdAt,
+      monitoring: null,
     },
     revisions: [{
       id: ids.revisionId ?? defaultId(),
@@ -170,6 +178,17 @@ function validateMetadata(raw: unknown, errors: string[]): void {
   if (!isNonBlankString(metadata.id)) errors.push('metadata.id must be a non-empty string')
   if (!isNonBlankString(metadata.name)) errors.push('metadata.name must be a non-empty string')
   if (!isIsoTimestamp(metadata.createdAt)) errors.push('metadata.createdAt must be an ISO timestamp')
+  if (metadata.monitoring !== null) {
+    if (typeof metadata.monitoring !== 'object' || metadata.monitoring === null) {
+      errors.push('metadata.monitoring must be null or an object')
+    } else {
+      const monitoring = metadata.monitoring as Record<string, unknown>
+      if (!isNonBlankString(monitoring.startedAt) || !isIsoTimestamp(monitoring.startedAt)) {
+        errors.push('metadata.monitoring.startedAt must be a non-empty ISO timestamp')
+      }
+      if (!isNullableString(monitoring.note)) errors.push('metadata.monitoring.note must be a string or null')
+    }
+  }
 }
 
 function validateRevisions(raw: unknown, errors: string[]): Set<string> {

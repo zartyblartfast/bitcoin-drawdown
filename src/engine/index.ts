@@ -2,7 +2,7 @@
 export * from './types.js'
 export {
   CURRENT_PLAN_BUNDLE_VERSION, createPlanBundle, validatePlanBundle,
-  type PlanBundle, type PlanMetadata, type ScenarioRevision, type ReviewEvent,
+  type PlanBundle, type PlanMetadata, type MonitoringState, type ScenarioRevision, type ReviewEvent,
   type ReviewEventKind, type RecommendationSnapshot, type BalanceReconciliation,
   type PlanBundleValidation, type PlanBundleIds,
 } from './planBundle.js'
@@ -23,8 +23,10 @@ export {
 export { computeCycleSignal, regimeFromBmri, regimeFromRiskBand, buildCycleSignalsFromHistory, getSignalForMonth } from './cycleSignal.js'
 export { computeMonthlyWithdrawal, computeArvaTarget, arvaMonthlyRate } from './strategy.js'
 export { runDrawdown, inferPhase, horizonMonths, type ReviewProjectionContext } from './simulator.js'
-export { deriveTimeline, parseYearMonth, monthsBetweenYm, type Timeline } from './timeline.js'
+export { deriveTimeline, parseYearMonth, monthsBetweenYm, plannedDrawdownHorizon, type Timeline, type PlannedDrawdownHorizon } from './timeline.js'
+export { getMonitoringPhase, type MonitoringPhase } from './monitoringPhase.js'
 export { runBacktest, resampleToMonthEnd, rebasePricePath, extendWithPowerLaw, buildPreInitiationPath } from './backtest.js'
+export { runStartDateStress, type StartDateStressSummary } from './startDateStress.js'
 export { runForwardPlan, type ForwardPlanResult } from './forwardPlan.js'
 export { marketStateAt, selectHistoricalStarts } from './marketState.js'
 export { buildFanSeries, buildFanTooltipRows, buildWindowSeries, type FanPoint, type FanTooltipRow } from './fanChart.js'

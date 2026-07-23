@@ -166,6 +166,7 @@ describe('ProfileLibrary persistence', () => {
     const source = createPlanBundle(input, 3, '2026-07-23T12:00:00.000Z', {
       id: 'plan-a', name: 'Plan A', revisionId: 'revision-a',
     })
+    source.metadata.monitoring = { startedAt: '2026-07-23T12:00:00.000Z', note: 'Started tracking' }
     source.events = [{
       id: 'event-a', date: '2028-07-15', kind: 'withdrawal', btcAmount: 0.01,
       fiatReceived: 600, note: 'Source event', createdAt: '2026-07-23T12:00:00.000Z', updatedAt: '2026-07-23T12:00:00.000Z',
@@ -177,7 +178,7 @@ describe('ProfileLibrary persistence', () => {
     })
 
     expect(duplicate).toMatchObject({
-      metadata: { id: 'plan-copy', name: 'Plan A copy', createdAt: '2026-07-24T12:00:00.000Z' },
+      metadata: { id: 'plan-copy', name: 'Plan A copy', createdAt: '2026-07-24T12:00:00.000Z', monitoring: source.metadata.monitoring },
       events: source.events,
     })
     expect(loadProfile('plan-a')).toEqual(source)
@@ -191,6 +192,7 @@ describe('ProfileLibrary persistence', () => {
     const imported = createPlanBundle(input, 3, '2026-07-23T12:00:00.000Z', {
       id: 'portable-plan', name: 'Portable plan', revisionId: 'revision-portable',
     })
+    imported.metadata.monitoring = { startedAt: '2026-07-23T12:00:00.000Z', note: null }
     imported.events = [{
       id: 'imported-event', date: '2028-07-15', kind: 'withdrawal', btcAmount: 0.01,
       fiatReceived: 600, note: 'Portable fact', createdAt: '2026-07-23T12:00:00.000Z', updatedAt: '2026-07-23T12:00:00.000Z',
@@ -202,7 +204,7 @@ describe('ProfileLibrary persistence', () => {
     })
 
     expect(result).toEqual({ bundle: expect.objectContaining({
-      metadata: expect.objectContaining({ id: 'imported-plan', name: 'Imported plan' }),
+      metadata: expect.objectContaining({ id: 'imported-plan', name: 'Imported plan', monitoring: imported.metadata.monitoring }),
       events: imported.events,
     }), errors: [] })
     expect(loadProfileLibrary()?.activeProfileId).toBe('active-plan')

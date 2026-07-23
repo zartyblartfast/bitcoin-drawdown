@@ -1,17 +1,17 @@
 import { useState, useEffect, useRef } from 'react'
 import {
-  runBacktest, inferPhase,
-  deriveTimeline, buildPreInitiationPath,
-  resampleToMonthEnd, fitPowerLaw,
+  runBacktest, runStartDateStress, getMonitoringPhase, plannedDrawdownHorizon, inferPhase,
+  deriveTimeline,
   openProfileSession, saveProfile, createProfile, setActiveProfile, loadProfileLibrary, loadProfile, duplicateProfile, deleteProfile, importProfileIntoLibrary, exportPlanBundleJson, importPlanBundleJson,
   createPlanBundle, PLAN_BUNDLE_EXPORT_FILENAME, DEFAULT_PERSISTED_CONFIG,
-  DEFAULT_CYCLE_CONFIG, type DrawdownInput, type BacktestResult, type PhaseInfo,
+  DEFAULT_CYCLE_CONFIG, type DrawdownInput, type BacktestResult, type PhaseInfo, type StartDateStressSummary,
   type PlanBundle,
   runForwardPlan, type ForwardPlanResult,
 } from './engine'
 import { getMeanReversionIndex, getPrice } from './services/bitcoin-card'
 import type { MeanReversionIndex } from './services/bitcoin-card/types.js'
 import { NumField, DecimalField, TextField, IncomeShapeSelector, Info, ProfileManager, fmt$ } from './ui'
+import { MonitoringStatus } from './ui/MonitoringStatus'
 import { PlanView } from './views/PlanView'
 import { BacktestView } from './views/BacktestView'
 import { WindowsView } from './views/WindowsView'
@@ -38,6 +38,7 @@ export default function App() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [backtest, setBacktest] = useState<BacktestResult | null>(null)
+  const [startDateStress, setStartDateStress] = useState<StartDateStressSummary | null>(null)
   const [forwardPlan, setForwardPlan] = useState<ForwardPlanResult | null>(null)
   const [phase, setPhase] = useState<PhaseInfo>(() => inferPhase(input))
   const [tab, setTab] = useState<'plan' | 'windows' | 'backtest' | 'review'>('plan')
@@ -74,6 +75,7 @@ export default function App() {
     setPhase(inferPhase(input))
     const result = runBacktest(input, bmriData, DEFAULT_CYCLE_CONFIG, 8)
     setBacktest(result)
+    setStartDateStress(runStartDateStress(input, bmriData, DEFAULT_CYCLE_CONFIG))
     // Forward plan: same live data, one deterministic seed. Pure + cheap
     // (a few hundred months per stitched run, 9 runs incl. the pause sweep).
     try {
@@ -87,21 +89,13 @@ export default function App() {
   // live spot). Derived, not simulated: the stack's coin amount is unchanged by
   // price movement; only its projected fiat value at initiation moves.
   const timeline = deriveTimeline(input)
-  const preInitiation = (() => {
-    if (!bmriData || !spotPrice || timeline.preInitiationMonths <= 0) return null
-    const monthly = resampleToMonthEnd(bmriData.history)
-    if (monthly.length === 0) return null
-    let fit
-    try {
-      fit = fitPowerLaw(bmriData.history.map(p => ({ date: p.date, price: p.price })), [0.5])
-    } catch {
-      return null
-    }
-    const lastDate = monthly[monthly.length - 1]!.date
-    const path = buildPreInitiationPath(input, fit, lastDate, spotPrice)
-    const priceAtInitiation = path.length > 0 ? path[path.length - 1]! : spotPrice
-    return { months: timeline.preInitiationMonths, priceAtInitiation, stackFiatAtInitiation: priceAtInitiation * input.btcBalance }
-  })()
+  const horizon = plannedDrawdownHorizon(input)
+  const currentMonth = new Date().toISOString().slice(0, 7)
+  const monitoringPhase = getMonitoringPhase(planBundle, currentMonth)
+
+  const startMonitoring = () => setPlanBundle(prev => prev.metadata.monitoring
+    ? prev
+    : { ...prev, metadata: { ...prev.metadata, monitoring: { startedAt: new Date().toISOString(), note: null } } })
 
   const set = <K extends keyof DrawdownInput>(key: K, value: DrawdownInput[K]) =>
     setPlanBundle(prev => ({
@@ -254,6 +248,8 @@ export default function App() {
           onCancelReset={() => setResetOpen(false)}
         />
 
+        <MonitoringStatus phase={monitoringPhase} initiationDate={input.initiationDate} onStart={startMonitoring} />
+
         <section className="mb-8 bg-card rounded-xl border border-border-strong p-5 sm:p-6 relative overflow-visible shadow-lg shadow-black/10">
           <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 mb-4">
             <div>
@@ -309,19 +305,7 @@ export default function App() {
           {configMessage && <span className="block text-small text-accent-soft mt-3">{configMessage}</span>}
           {timeline.preInitiationMonths > 0 && (
             <p className="text-body text-muted mt-3">
-              {timeline.preInitiationMonths} months until drawdowns begin — you'll be {timeline.ageAtInitiation.toFixed(1)},
-              then {timeline.drawdownMonths} months to age {input.planningAge}.
-              {preInitiation && (
-                <> Projected stack at initiation: <span className="text-slate-100 tabular-nums">{fmt$(preInitiation.stackFiatAtInitiation)}</span>.</>
-              )}
-              <Info caption="The pre-initiation stage">
-                <p>
-                  Between now and your start month your coins ride the projection untouched — price only changes what
-                  the stack is worth at initiation ({preInitiation ? `${fmt$(preInitiation.priceAtInitiation)}/BTC projected` : 'projection unavailable'}),
-                  never how many coins you hold. The projection drifts with today's market until initiation.
-                </p>
-                <p>The historical windows replay only the drawdown stage over the shortened horizon.</p>
-              </Info>
+              {timeline.preInitiationMonths} months until drawdowns begin — you'll be {timeline.ageAtInitiation.toFixed(1)}, then {timeline.drawdownMonths} months to age {input.planningAge}. Your BTC balance stays in BTC until you choose to record a real change in Review.
             </p>
           )}
         </section>
@@ -338,13 +322,13 @@ export default function App() {
             ))}
           </div>
 
-          {tab === 'plan' && forwardPlan && <PlanView plan={forwardPlan} input={input} />}
+          {tab === 'plan' && forwardPlan && <PlanView plan={forwardPlan} input={input} horizon={horizon} stress={startDateStress} monitoringPhase={monitoringPhase} />}
           {tab === 'backtest' && backtest && <BacktestView result={backtest} planningAge={input.planningAge} initiationDate={input.initiationDate} />}
           {tab === 'windows' && backtest && backtest.windows.length > 0 && (
             <WindowsView backtest={backtest} planningAge={input.planningAge} initiationDate={input.initiationDate} inflationPct={inflationPct} />
           )}
           {tab === 'review' && (
-            <ReviewView bundle={planBundle} onChange={setPlanBundle} currentRow={forwardPlan?.stitched.rows.find(row => `${row.year}-${String(row.month).padStart(2, '0')}` === new Date().toISOString().slice(0, 7)) ?? null} />
+            <ReviewView bundle={planBundle} phase={monitoringPhase} dataStatus={bmriData && forwardPlan ? 'ready' : 'unavailable'} onChange={setPlanBundle} currentRow={forwardPlan?.stitched.rows.find(row => `${row.year}-${String(row.month).padStart(2, '0')}` === currentMonth) ?? null} />
           )}
         </section>
 

@@ -1,7 +1,7 @@
 import {
   ResponsiveContainer, ComposedChart, Line, XAxis, YAxis, Tooltip, CartesianGrid,
 } from 'recharts'
-import { detectTailCollapse, type ForwardPlanResult, type DrawdownInput } from '../engine'
+import { detectTailCollapse, type ForwardPlanResult, type DrawdownInput, type MonitoringPhase, type PlannedDrawdownHorizon, type StartDateStressSummary } from '../engine'
 import { Card, Info, fmt$, btc } from '../ui'
 import { SERIES, AXIS_TICK, AXIS_STROKE, GRID_PROPS, TOOLTIP_STYLE } from '../tokens'
 
@@ -9,6 +9,16 @@ export function incomeChangeLabel(start: number, end: number): string {
   if (start <= 0) return '—'
   const change = Math.round(((end / start) - 1) * 100)
   return `${change >= 0 ? '+' : '−'}${Math.abs(change)}%`
+}
+
+export function plannedHorizonLabel(horizon: PlannedDrawdownHorizon, planningAge: number): string {
+  const [year, month] = horizon.startMonth.split('-').map(Number)
+  const monthName = new Intl.DateTimeFormat('en-US', { month: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(year!, month! - 1, 1)))
+  return `Planned drawdowns: ${monthName} ${year} to age ${planningAge} · ${horizon.months} months`
+}
+
+export function stressSummaryText(stress: StartDateStressSummary): string {
+  return `Historical first-year withdrawal stress test: ${stress.sampleCount} historical start conditions; typical / lower / higher historical outcomes.`
 }
 
 /**
@@ -22,7 +32,7 @@ export function incomeChangeLabel(start: number, end: number): string {
  * Deliberately NOT a uniform stack of equal-weight blocks — the hierarchy is
  * the design.
  */
-export function PlanView({ plan, input }: { plan: ForwardPlanResult; input: DrawdownInput }) {
+export function PlanView({ plan, input, horizon, stress, monitoringPhase }: { plan: ForwardPlanResult; input: DrawdownInput; horizon: PlannedDrawdownHorizon; stress: StartDateStressSummary | null; monitoringPhase: MonitoringPhase }) {
   const { stats, stitched, smooth } = plan
   const rows = stitched.rows
 
@@ -70,7 +80,13 @@ export function PlanView({ plan, input }: { plan: ForwardPlanResult; input: Draw
 
   return (
     <div className="space-y-10">
-      {/* ── Hero: the answer, then the shape in plain words ── */}
+      <div className="rounded-xl border border-accent/60 bg-accent/10 p-6">
+        <p className="text-h2 text-slate-100">{plannedHorizonLabel(horizon, input.planningAge)}</p>
+        <p className="text-body text-slate-100 mt-2">This is calendar arithmetic from your chosen start month to planning age — not a Bitcoin price forecast.</p>
+        {monitoringPhase.kind === 'monitoring_before_drawdown' && <p className="text-body text-accent-soft mt-2">Monitoring now. No withdrawal is planned yet; your Review tab records BTC facts.</p>}
+        {stress && stress.sampleCount > 0 && <div className="mt-4 border-t border-accent/30 pt-4"><p className="text-body font-semibold text-slate-100">Historical first-year withdrawal stress test</p><p className="text-small text-slate-100 mt-1">{stressSummaryText(stress)} Lower / typical / higher historical monthly outcomes: {fmt$(stress.firstYearFiatMonthly.p25)} / {fmt$(stress.firstYearFiatMonthly.median)} / {fmt$(stress.firstYearFiatMonthly.p75)}. This replays many past start conditions; it does not forecast your future start price.</p></div>}
+      </div>
+      {/* ── Projection context, not a verdict on the planned start date. ── */}
       <div className="rounded-xl border border-border-strong bg-card p-6 sm:p-8 shadow-lg shadow-black/10">
         <div>
           <p className="text-h1 text-slate-100 tabular-nums leading-snug">
