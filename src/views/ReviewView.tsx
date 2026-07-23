@@ -1,63 +1,34 @@
-import type { ReviewLog, ReviewEntry, PhaseInfo } from '../engine'
-import { fmt$ } from '../ui'
+import { useState } from 'react'
+import type { PlanBundle, ProjectionRow } from '../engine'
+import { deriveMonthStatus } from '../engine'
 
-export function ReviewView({ log, onUpdate, phase }: { log: ReviewLog; onUpdate: (e: ReviewEntry) => void; phase: PhaseInfo }) {
-  return (
-    <div className="space-y-4">
-      <h3 className="text-h2 text-slate-200">Review Log</h3>
-      {phase.phase === 'active_drawdown' && (
-        <div className="text-small text-accent-soft bg-card rounded p-3 border border-border">
-          <p>You are in the active drawdown phase.</p>
-          <p>Monthly recommendations appear here. During drawdown, record actual withdrawals to keep the projection accurate. You can come back and correct past months.</p>
-          <p className="mt-2">To add an entry (demo): click below.</p>
-          <button onClick={() => {
-            const now = new Date()
-            onUpdate({
-              year: now.getFullYear(),
-              month: now.getMonth() + 1,
-              recommendedBtc: 0.01,
-              recommendedFiat: 0,
-              actualBtc: 0.01,
-              actualFiat: 0,
-              btcPrice: 60000,
-              cycleMultiplier: 1.0,
-              cycleRegime: 'neutral',
-            })
-          }} className="px-2 py-1 text-small rounded border border-border hover:border-accent mt-1">
-            Record this month
-          </button>
-        </div>
-      )}
-      {log.entries.length === 0 ? (
-        <p className="text-small text-muted">No entries recorded yet.</p>
-      ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full text-small tabular-nums">
-            <thead className="text-left text-muted border-b border-border">
-              <tr>
-                <th className="py-1 pr-2">Date</th>
-                <th className="py-1 pr-2">Rec BTC</th>
-                <th className="py-1 pr-2">Actual BTC</th>
-                <th className="py-1 pr-2">Rec $</th>
-                <th className="py-1 pr-2">Actual $</th>
-                <th className="py-1 pr-2">Mult</th>
-              </tr>
-            </thead>
-            <tbody>
-              {log.entries.map((e, i) => (
-                <tr key={i} className="border-b border-border">
-                  <td className="py-1 pr-2">{e.year}-{String(e.month).padStart(2, '0')}</td>
-                  <td className="py-1 pr-2">{e.recommendedBtc.toFixed(8)}</td>
-                  <td className="py-1 pr-2">{e.actualBtc?.toFixed(8) ?? '—'}</td>
-                  <td className="py-1 pr-2">{fmt$(e.recommendedFiat)}</td>
-                  <td className="py-1 pr-2">{e.actualFiat !== null ? fmt$(e.actualFiat) : '—'}</td>
-                  <td className="py-1 pr-2">{e.cycleMultiplier.toFixed(2)}x</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </div>
-  )
+const nowDate = () => new Date().toISOString().slice(0, 10)
+const monthKey = () => nowDate().slice(0, 7)
+
+export function ReviewView({ bundle, currentRow, onChange }: { bundle: PlanBundle; currentRow: ProjectionRow | null; onChange: (bundle: PlanBundle) => void }) {
+  const [actual, setActual] = useState('')
+  const [fiat, setFiat] = useState('')
+  const month = monthKey()
+  const status = deriveMonthStatus(bundle, month)
+  const add = (kind: 'withdrawal' | 'no_withdrawal' | 'btc_added') => {
+    const amount = kind === 'no_withdrawal' ? 0 : Number(actual)
+    if (!Number.isFinite(amount) || amount < 0) return
+    const at = new Date().toISOString()
+    const event = { id: crypto.randomUUID(), date: nowDate(), kind, btcAmount: amount, fiatReceived: fiat === '' ? null : Number(fiat), note: null, createdAt: at, updatedAt: at }
+    const recommendations = currentRow && !bundle.recommendations.some(r => r.month === month)
+      ? [...bundle.recommendations, { month, capturedAt: at, revisionId: bundle.revisions.at(-1)!.id, recommendedBtc: currentRow.recommendedBtc, recommendedFiatAtSpot: currentRow.recommendedFiat, spotPrice: currentRow.btcPrice, bmriIndex: currentRow.bmriIndex, cycleMultiplier: currentRow.cycleMultiplier, cycleRegime: currentRow.cycleRegime, reason: 'Monthly recommendation captured at review.' }]
+      : bundle.recommendations
+    onChange({ ...bundle, events: [...bundle.events, event], recommendations })
+    setActual(''); setFiat('')
+  }
+  return <div className="space-y-6">
+    <header><h3 className="text-h2 text-slate-100">Review this month</h3><p className="text-body text-muted mt-1">Record what actually happened. Your BTC facts re-balance future modelled months; they do not rewrite history.</p></header>
+    <section className="bg-card rounded-xl border border-border-strong p-5"><div className="grid sm:grid-cols-3 gap-4">
+      <div><p className="text-small text-muted">Recommended this month</p><p className="text-h2 text-slate-100 tabular-nums">{currentRow ? `${currentRow.recommendedBtc.toFixed(8)} BTC` : 'Waiting for live plan'}</p></div>
+      <div><p className="text-small text-muted">At current model price</p><p className="text-h2 text-slate-100 tabular-nums">{currentRow ? `$${currentRow.recommendedFiat.toLocaleString(undefined, { maximumFractionDigits: 0 })}` : '—'}</p></div>
+      <div><p className="text-small text-muted">Month status</p><p className="text-body text-accent-soft">{status.status.replaceAll('_', ' ')}</p></div>
+    </div></section>
+    <section className="bg-card rounded-xl border border-border p-5"><h4 className="text-body font-semibold text-slate-100">Record a dated BTC fact</h4><div className="grid sm:grid-cols-2 gap-3 mt-3"><label className="text-small text-muted">BTC amount<input value={actual} onChange={e => setActual(e.target.value)} inputMode="decimal" className="mt-1 block w-full rounded bg-slate-950 border border-border p-2 text-slate-100" placeholder="0.00000000" /></label><label className="text-small text-muted">Fiat received (optional)<input value={fiat} onChange={e => setFiat(e.target.value)} inputMode="decimal" className="mt-1 block w-full rounded bg-slate-950 border border-border p-2 text-slate-100" placeholder="0" /></label></div><div className="flex flex-wrap gap-2 mt-4"><button onClick={() => add('withdrawal')} className="px-3 py-2 rounded bg-accent text-slate-950 font-semibold">Record withdrawal</button><button onClick={() => add('no_withdrawal')} className="px-3 py-2 rounded border border-border text-slate-100">No withdrawal</button><button onClick={() => add('btc_added')} className="px-3 py-2 rounded border border-border text-slate-100">Record BTC added</button></div></section>
+    <section><h4 className="text-body font-semibold text-slate-100 mb-2">Immutable review log</h4>{bundle.events.length === 0 ? <p className="text-small text-muted">No factual BTC events recorded yet.</p> : <div className="overflow-x-auto"><table className="w-full text-small"><thead className="text-left text-muted"><tr><th>Date</th><th>Type</th><th>BTC</th><th>Fiat</th></tr></thead><tbody>{[...bundle.events].sort((a,b) => b.date.localeCompare(a.date)).map(e => <tr key={e.id} className="border-t border-border"><td className="py-2">{e.date}</td><td>{e.kind.replaceAll('_', ' ')}</td><td>{e.btcAmount.toFixed(8)}</td><td>{e.fiatReceived == null ? '—' : `$${e.fiatReceived}`}</td></tr>)}</tbody></table></div>}</section>
+  </div>
 }

@@ -1,12 +1,12 @@
 import { useState, useEffect, useRef } from 'react'
 import {
-  runBacktest, inferPhase, loadReviewLog, saveReviewLog, upsertEntry,
+  runBacktest, inferPhase,
   deriveTimeline, buildPreInitiationPath,
   resampleToMonthEnd, fitPowerLaw,
   loadPlanBundle, savePlanBundle, clearPlanBundle, exportPlanBundleJson, importPlanBundleJson,
   createPlanBundle, PLAN_BUNDLE_EXPORT_FILENAME, DEFAULT_PERSISTED_CONFIG,
   DEFAULT_CYCLE_CONFIG, type DrawdownInput, type BacktestResult, type PhaseInfo,
-  type PlanBundle, type ReviewLog, type ReviewEntry,
+  type PlanBundle,
   runForwardPlan, type ForwardPlanResult,
 } from './engine'
 import { getMeanReversionIndex, getPrice } from './services/bitcoin-card'
@@ -36,7 +36,6 @@ export default function App() {
   const [error, setError] = useState<string | null>(null)
   const [backtest, setBacktest] = useState<BacktestResult | null>(null)
   const [forwardPlan, setForwardPlan] = useState<ForwardPlanResult | null>(null)
-  const [reviewLog, setReviewLog] = useState<ReviewLog>(() => loadReviewLog())
   const [phase, setPhase] = useState<PhaseInfo>(() => inferPhase(input))
   const [tab, setTab] = useState<'plan' | 'windows' | 'backtest' | 'review'>('plan')
 
@@ -116,12 +115,6 @@ export default function App() {
       ? { ...revision, inflationPct: value }
       : revision),
   }))
-
-  const handleReview = (entry: ReviewEntry) => {
-    const updated = upsertEntry(reviewLog, entry)
-    setReviewLog(updated)
-    saveReviewLog(updated)
-  }
 
   // Download the complete plan, including review records, for cross-device use.
   const handleExport = () => {
@@ -292,7 +285,7 @@ export default function App() {
             <WindowsView backtest={backtest} planningAge={input.planningAge} initiationDate={input.initiationDate} inflationPct={inflationPct} />
           )}
           {tab === 'review' && (
-            <ReviewView log={reviewLog} onUpdate={handleReview} phase={phase} />
+            <ReviewView bundle={planBundle} onChange={setPlanBundle} currentRow={forwardPlan?.stitched.rows.find(row => `${row.year}-${String(row.month).padStart(2, '0')}` === new Date().toISOString().slice(0, 7)) ?? null} />
           )}
         </section>
 
