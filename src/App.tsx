@@ -200,7 +200,27 @@ export default function App() {
         <section className="mb-8 bg-card rounded-xl border border-border-strong p-5 sm:p-6 relative overflow-visible shadow-lg shadow-black/10">
           <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 mb-4">
             <div>
-              <h2 className="text-h2 text-slate-100">Scenario</h2>
+              <div className="flex items-center gap-2">
+                <h2 className="text-h2 text-slate-100">Scenario</h2>
+                <Info caption="Scenario tools">
+                  <p>Your scenario auto-saves in this browser.</p>
+                  <p>Export copies it to a JSON file for your other device; Import loads such a file. Reset returns every field to the app defaults.</p>
+                  <p className="flex gap-2 pt-1">
+                    <button onClick={handleExport}
+                      className="px-2 py-1 text-small rounded border border-border text-muted hover:text-slate-200 hover:border-accent transition-colors">
+                      Export
+                    </button>
+                    <button onClick={() => importFileRef.current?.click()}
+                      className="px-2 py-1 text-small rounded border border-border text-muted hover:text-slate-200 hover:border-accent transition-colors">
+                      Import
+                    </button>
+                    <button onClick={handleReset}
+                      className="px-2 py-1 text-small rounded border border-border text-muted hover:text-slate-200 hover:border-danger transition-colors">
+                      Reset
+                    </button>
+                  </p>
+                </Info>
+              </div>
               <p className="text-small text-muted mt-1">Adjust an assumption and see every plan view update straight away.</p>
             </div>
             <span className="text-small text-accent-soft">Live controls</span>
@@ -218,38 +238,18 @@ export default function App() {
             planningDiscountPct={input.planningDiscountPct}
             onSelect={v => set('planningDiscountPct', v)}
           />
-          <div className="mt-5 flex flex-wrap items-center gap-3">
-            <Info caption="Scenario tools">
-              <p>Your scenario auto-saves in this browser.</p>
-              <p>Export copies it to a JSON file for your other device; Import loads such a file. Reset returns every field to the app defaults.</p>
-              <p className="flex gap-2 pt-1">
-                <button onClick={handleExport}
-                  className="px-2 py-1 text-small rounded border border-border text-muted hover:text-slate-200 hover:border-accent transition-colors">
-                  Export
-                </button>
-                <button onClick={() => importFileRef.current?.click()}
-                  className="px-2 py-1 text-small rounded border border-border text-muted hover:text-slate-200 hover:border-accent transition-colors">
-                  Import
-                </button>
-                <button onClick={handleReset}
-                  className="px-2 py-1 text-small rounded border border-border text-muted hover:text-slate-200 hover:border-danger transition-colors">
-                  Reset
-                </button>
-              </p>
-            </Info>
-            <input
-              ref={importFileRef}
-              type="file"
-              accept="application/json,.json"
-              className="hidden"
-              onChange={e => {
-                const file = e.target.files?.[0]
-                if (file) void handleImportFile(file)
-                e.target.value = '' // allow re-importing the same file
-              }}
-            />
-            {configMessage && <span className="text-small text-accent-soft">{configMessage}</span>}
-          </div>
+          <input
+            ref={importFileRef}
+            type="file"
+            accept="application/json,.json"
+            className="hidden"
+            onChange={e => {
+              const file = e.target.files?.[0]
+              if (file) void handleImportFile(file)
+              e.target.value = '' // allow re-importing the same file
+            }}
+          />
+          {configMessage && <span className="block text-small text-accent-soft mt-3">{configMessage}</span>}
           {timeline.preInitiationMonths > 0 && (
             <p className="text-body text-muted mt-3">
               {timeline.preInitiationMonths} months until drawdowns begin — you'll be {timeline.ageAtInitiation.toFixed(1)},
