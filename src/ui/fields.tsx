@@ -12,7 +12,7 @@ const INPUT_CLASS =
 export function NumField({ label, value, onChange }: { label: string; value: number; onChange: (v: number) => void }) {
   return (
     <label className="flex flex-col gap-1.5 min-w-0">
-      <span className="text-small text-muted">{label}</span>
+      <span className="text-small font-medium text-slate-100">{label}</span>
       <input type="number" value={value} onChange={e => onChange(Number(e.target.value))}
         className={INPUT_CLASS} />
     </label>
@@ -36,7 +36,7 @@ export function DecimalField({ label, value, onChange }: { label: string; value:
   }, [value])
   return (
     <label className="flex flex-col gap-1.5 min-w-0">
-      <span className="text-small text-muted">{label}</span>
+      <span className="text-small font-medium text-slate-100">{label}</span>
       <input
         type="text"
         inputMode="decimal"
@@ -59,7 +59,7 @@ export function DecimalField({ label, value, onChange }: { label: string; value:
 export function TextField({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
   return (
     <label className="flex flex-col gap-1.5 min-w-0">
-      <span className="text-small text-muted">{label}</span>
+      <span className="text-small font-medium text-slate-100">{label}</span>
       <input type="text" value={value} onChange={e => onChange(e.target.value)}
         className={INPUT_CLASS} />
     </label>

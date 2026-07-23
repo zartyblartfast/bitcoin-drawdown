@@ -14,8 +14,8 @@ export default {
         'border-strong': '#586a85',
         // Text roles: default body is slate-100; these name the two
         // de-emphasis levels so views stop reaching for raw slate values.
-        muted: '#a9b5c8',
-        faint: '#8290a5',
+        muted: '#d0d7e2',
+        faint: '#b9c2cf',
         // Bitcoin orange accent + its hover/highlight tint.
         accent: '#f2a900',
         'accent-soft': '#f9b935',
