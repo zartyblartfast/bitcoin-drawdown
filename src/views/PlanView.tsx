@@ -73,7 +73,7 @@ export function PlanView({ plan, input }: { plan: ForwardPlanResult; input: Draw
       {/* ── Hero: the answer, then the shape in plain words ── */}
       <div className="grid gap-6 rounded-xl border border-border-strong bg-card p-6 sm:p-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,36rem)] lg:items-end shadow-lg shadow-black/10">
         <div>
-          <p className="text-display text-slate-100 tabular-nums leading-tight">
+          <p className="text-h2 font-semibold text-slate-100 tabular-nums leading-snug">
             About <span className="text-accent">{fmt$(start)}</span> a month to start.
           </p>
           <p className="text-body text-muted mt-2 max-w-prose">
