@@ -3,10 +3,10 @@ import {
   runBacktest, inferPhase, loadReviewLog, saveReviewLog, upsertEntry,
   deriveTimeline, buildPreInitiationPath,
   resampleToMonthEnd, fitPowerLaw,
-  loadConfig, saveConfig, clearConfig, exportConfigJson, importConfigJson,
-  DEFAULT_PERSISTED_CONFIG,
+  loadPlanBundle, savePlanBundle, clearPlanBundle, exportPlanBundleJson, importPlanBundleJson,
+  createPlanBundle, PLAN_BUNDLE_EXPORT_FILENAME, DEFAULT_PERSISTED_CONFIG,
   DEFAULT_CYCLE_CONFIG, type DrawdownInput, type BacktestResult, type PhaseInfo,
-  type ReviewLog, type ReviewEntry,
+  type PlanBundle, type ReviewLog, type ReviewEntry,
   runForwardPlan, type ForwardPlanResult,
 } from './engine'
 import { getMeanReversionIndex, getPrice } from './services/bitcoin-card'
@@ -23,12 +23,11 @@ const DEFAULT_INFLATION_PCT = DEFAULT_PERSISTED_CONFIG.inflationPct
 export default function App() {
   // Restore the saved scenario once at startup (localStorage); fall back to
   // defaults when nothing is stored or the stored entry is corrupt.
-  const [initialConfig] = useState(() => loadConfig())
-  const [input, setInput] = useState<DrawdownInput>(() => initialConfig?.input ?? DEFAULT_INPUT)
-  // Assumed fiat inflation, %/yr. Display-only: deflates the nominal
-  // (path-price) income chart to initiation-year purchasing power. Not part of
-  // DrawdownInput — it does not affect the withdrawal math.
-  const [inflationPct, setInflationPct] = useState(() => initialConfig?.inflationPct ?? DEFAULT_INFLATION_PCT)
+  const [initialPlan] = useState<PlanBundle>(() => loadPlanBundle() ?? createPlanBundle(DEFAULT_INPUT, DEFAULT_INFLATION_PCT, new Date().toISOString()))
+  const [planBundle, setPlanBundle] = useState<PlanBundle>(initialPlan)
+  const activeRevision = planBundle.revisions[planBundle.revisions.length - 1]!
+  const input = activeRevision.input
+  const inflationPct = activeRevision.inflationPct
   const [configMessage, setConfigMessage] = useState<string | null>(null)
   const importFileRef = useRef<HTMLInputElement>(null)
   const [bmriData, setBmriData] = useState<MeanReversionIndex | null>(null)
@@ -44,8 +43,8 @@ export default function App() {
   // Autosave the scenario to localStorage on every change. This is the
   // same-browser store; cross-device restore uses the JSON export below.
   useEffect(() => {
-    saveConfig({ version: DEFAULT_PERSISTED_CONFIG.version, input, inflationPct })
-  }, [input, inflationPct])
+    savePlanBundle(planBundle)
+  }, [planBundle])
 
   // Fetch live Bitcoin data. There is NO stale-data fallback by design: a dead
   // API surfaces as a clear, actionable error panel (with Retry) instead of
@@ -77,11 +76,11 @@ export default function App() {
     // Forward plan: same live data, one deterministic seed. Pure + cheap
     // (a few hundred months per stitched run, 9 runs incl. the pause sweep).
     try {
-      setForwardPlan(runForwardPlan(input, bmriData))
+      setForwardPlan(runForwardPlan(input, bmriData, 42, DEFAULT_CYCLE_CONFIG, 12, { bundle: planBundle, asOfMonth: `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}` }))
     } catch {
       setForwardPlan(null)
     }
-  }, [input, bmriData])
+  }, [input, bmriData, planBundle])
 
   // Two-stage timeline + pre-initiation projection (forward-looking, anchored to
   // live spot). Derived, not simulated: the stack's coin amount is unchanged by
@@ -104,7 +103,19 @@ export default function App() {
   })()
 
   const set = <K extends keyof DrawdownInput>(key: K, value: DrawdownInput[K]) =>
-    setInput(prev => ({ ...prev, [key]: value }))
+    setPlanBundle(prev => ({
+      ...prev,
+      revisions: prev.revisions.map((revision, index) => index === prev.revisions.length - 1
+        ? { ...revision, input: { ...revision.input, [key]: value } }
+        : revision),
+    }))
+
+  const setInflationPct = (value: number) => setPlanBundle(prev => ({
+    ...prev,
+    revisions: prev.revisions.map((revision, index) => index === prev.revisions.length - 1
+      ? { ...revision, inflationPct: value }
+      : revision),
+  }))
 
   const handleReview = (entry: ReviewEntry) => {
     const updated = upsertEntry(reviewLog, entry)
@@ -112,40 +123,34 @@ export default function App() {
     saveReviewLog(updated)
   }
 
-  // Download the current scenario as a pretty-printed JSON file — the
-  // portable cross-device form (VPS and laptop have separate localStorage).
+  // Download the complete plan, including review records, for cross-device use.
   const handleExport = () => {
-    const json = exportConfigJson({ version: DEFAULT_PERSISTED_CONFIG.version, input, inflationPct })
+    const json = exportPlanBundleJson(planBundle)
     const blob = new Blob([json], { type: 'application/json' })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
-    a.download = 'bitcoin-drawdown-config.json'
+    a.download = PLAN_BUNDLE_EXPORT_FILENAME
     a.click()
     URL.revokeObjectURL(url)
-    setConfigMessage('Config exported — copy the file to your other device and Import it there.')
+    setConfigMessage('Plan exported — copy the file to your other device and Import it there.')
   }
 
-  // Import a previously exported JSON file. Invalid files never touch the
-  // live scenario; all problems are shown inline.
+  // Invalid bundles never touch the current plan.
   const handleImportFile = async (file: File) => {
-    const text = await file.text()
-    const result = importConfigJson(text)
-    if (!result.config) {
+    const result = importPlanBundleJson(await file.text())
+    if (!result.bundle) {
       setConfigMessage(`Import failed: ${result.errors.join('; ')}`)
       return
     }
-    setInput(result.config.input)
-    setInflationPct(result.config.inflationPct)
-    setConfigMessage(`Imported config from ${file.name}.`)
+    setPlanBundle(result.bundle)
+    setConfigMessage(`Imported complete plan from ${file.name}.`)
   }
 
-  // Drop the saved scenario and return every field to the app defaults.
   const handleReset = () => {
-    clearConfig()
-    setInput(DEFAULT_INPUT)
-    setInflationPct(DEFAULT_INFLATION_PCT)
-    setConfigMessage('Config reset to defaults.')
+    clearPlanBundle()
+    setPlanBundle(createPlanBundle(DEFAULT_INPUT, DEFAULT_INFLATION_PCT, new Date().toISOString()))
+    setConfigMessage('Plan reset to defaults.')
   }
 
   return (
