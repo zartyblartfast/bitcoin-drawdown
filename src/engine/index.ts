@@ -14,6 +14,7 @@ export {
   exportPlanBundleJson, importPlanBundleJson,
   type PlanBundleImportResult, type ProfileLibrary, type ProfileSummary, type ProfileLibraryValidation,
 } from './planPersistence.js'
+export { openProfileSession } from './profileSession.js'
 export {
   deriveMonthStatus, replayLedger, createReconciliation,
   type MonthReviewState, type MonthReviewStatus, type LedgerAction, type LedgerReplay,

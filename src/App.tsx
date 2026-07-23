@@ -3,7 +3,7 @@ import {
   runBacktest, inferPhase,
   deriveTimeline, buildPreInitiationPath,
   resampleToMonthEnd, fitPowerLaw,
-  loadPlanBundle, savePlanBundle, clearPlanBundle, exportPlanBundleJson, importPlanBundleJson,
+  openProfileSession, saveProfile, createProfile, setActiveProfile, exportPlanBundleJson, importPlanBundleJson,
   createPlanBundle, PLAN_BUNDLE_EXPORT_FILENAME, DEFAULT_PERSISTED_CONFIG,
   DEFAULT_CYCLE_CONFIG, type DrawdownInput, type BacktestResult, type PhaseInfo,
   type PlanBundle,
@@ -21,9 +21,11 @@ const DEFAULT_INPUT: DrawdownInput = DEFAULT_PERSISTED_CONFIG.input
 const DEFAULT_INFLATION_PCT = DEFAULT_PERSISTED_CONFIG.inflationPct
 
 export default function App() {
-  // Restore the saved scenario once at startup (localStorage); fall back to
-  // defaults when nothing is stored or the stored entry is corrupt.
-  const [initialPlan] = useState<PlanBundle>(() => loadPlanBundle() ?? createPlanBundle(DEFAULT_INPUT, DEFAULT_INFLATION_PCT, new Date().toISOString()))
+  // Open the active complete browser-local profile once at startup; a new browser
+  // gets one fresh complete profile rather than a detached single-plan draft.
+  const [initialPlan] = useState<PlanBundle>(() => openProfileSession(
+    () => createPlanBundle(DEFAULT_INPUT, DEFAULT_INFLATION_PCT, new Date().toISOString()),
+  ))
   const [planBundle, setPlanBundle] = useState<PlanBundle>(initialPlan)
   const activeRevision = planBundle.revisions[planBundle.revisions.length - 1]!
   const input = activeRevision.input
@@ -39,10 +41,9 @@ export default function App() {
   const [phase, setPhase] = useState<PhaseInfo>(() => inferPhase(input))
   const [tab, setTab] = useState<'plan' | 'windows' | 'backtest' | 'review'>('plan')
 
-  // Autosave the scenario to localStorage on every change. This is the
-  // same-browser store; cross-device restore uses the JSON export below.
+  // Settings and every Review fact persist together in the active complete profile.
   useEffect(() => {
-    savePlanBundle(planBundle)
+    saveProfile(planBundle)
   }, [planBundle])
 
   // Fetch live Bitcoin data. There is NO stale-data fallback by design: a dead
@@ -136,14 +137,21 @@ export default function App() {
       setConfigMessage(`Import failed: ${result.errors.join('; ')}`)
       return
     }
-    setPlanBundle(result.bundle)
-    setConfigMessage(`Imported complete plan from ${file.name}.`)
+    if (!createProfile(result.bundle)) {
+      setConfigMessage('Import failed: this profile already exists in this browser.')
+      return
+    }
+    setConfigMessage(`Imported complete profile from ${file.name}. Open it from the profile manager.`)
   }
 
   const handleReset = () => {
-    clearPlanBundle()
-    setPlanBundle(createPlanBundle(DEFAULT_INPUT, DEFAULT_INFLATION_PCT, new Date().toISOString()))
-    setConfigMessage('Plan reset to defaults.')
+    const fresh = createPlanBundle(DEFAULT_INPUT, DEFAULT_INFLATION_PCT, new Date().toISOString())
+    if (!createProfile(fresh) || !setActiveProfile(fresh.metadata.id)) {
+      setConfigMessage('Could not create a fresh browser-local profile.')
+      return
+    }
+    setPlanBundle(fresh)
+    setConfigMessage('Fresh profile created; your previous profile remains saved.')
   }
 
   return (

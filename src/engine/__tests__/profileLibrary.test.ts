@@ -8,6 +8,7 @@ import {
   exportPlanBundleJson,
   importProfileIntoLibrary,
   loadProfile,
+  openProfileSession,
   loadProfileLibrary,
   saveProfile,
   setActiveProfile,
@@ -249,5 +250,15 @@ describe('ProfileLibrary persistence', () => {
 
     expect(deleteProfile('active-plan')).toBe(false)
     expect(loadProfile('active-plan')).toEqual(active)
+  })
+
+  it('opens a fresh complete profile and stores it as active when the library is empty', () => {
+    const fresh = createPlanBundle(input, 3, '2026-07-23T12:00:00.000Z', {
+      id: 'fresh-plan', name: 'Fresh plan', revisionId: 'revision-fresh',
+    })
+
+    expect(openProfileSession(() => fresh)).toEqual(fresh)
+    expect(loadProfileLibrary()?.activeProfileId).toBe('fresh-plan')
+    expect(loadProfile('fresh-plan')).toEqual(fresh)
   })
 })
