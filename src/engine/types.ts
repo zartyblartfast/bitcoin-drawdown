@@ -106,6 +106,14 @@ export interface PhaseInfo {
 
 // ── Projection row (monthly) ──
 
+export interface ProjectionReviewInfo {
+  rowKind: 'historical' | 'current_review' | 'projected'
+  actualWithdrawalBtc: number | null
+  actualAddedBtc: number
+  reconciliationBtc: number
+  snapshot: { recommendedBtc: number; spotPrice: number } | null
+}
+
 export interface ProjectionRow {
   year: number
   month: number // 1-12
@@ -131,6 +139,8 @@ export interface ProjectionRow {
   endBtc: number
   cycleRegime: CycleRegime
   depleted: boolean
+  /** Review facts/snapshot when projection is replayed against a living plan. */
+  review?: ProjectionReviewInfo
   /** Has this month been reviewed by the user? false = recommendation assumed. */
   reviewed: boolean
 }

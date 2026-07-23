@@ -25,7 +25,7 @@
  * Pure function. No I/O. Deterministic given the same inputs + seed.
  */
 
-import { runDrawdown } from './simulator.js'
+import { runDrawdown, type ReviewProjectionContext } from './simulator.js'
 import { computeCycleSignal } from './cycleSignal.js'
 import {
   type DrawdownInput,
@@ -225,6 +225,7 @@ export function runForwardPlan(
   seed = 42,
   config: CycleConfig = DEFAULT_CYCLE_CONFIG,
   blockMonths = 12,
+  reviewContext?: ReviewProjectionContext,
 ): ForwardPlanResult {
   const warnings: string[] = []
   const history = resampleToMonthEnd(bmriData.history)
@@ -258,6 +259,7 @@ export function runForwardPlan(
       input,
       Array.from({ length: deriveTimeline(input).drawdownMonths }, () => spotPrice),
       () => computeCycleSignal(50, 'neutral', config),
+      reviewContext,
     )
     const emptyFit: PowerLawFit = { beta: 0, bands: [], r2: 0, residualStd: 0, n: history.length }
     return {
@@ -312,7 +314,7 @@ export function runForwardPlan(
     const path = buildForwardPath(anchorMonth, spotPrice, fit, residuals, totalMonths)
     // btcBalance is a coin amount as of preInitiationDate — it does NOT change
     // over the pre-initiation stage; input passes through unchanged.
-    const result = runDrawdown(input, path.prices.slice(pre), makeSignalFn(path.liteIndexSeries))
+    const result = runDrawdown(input, path.prices.slice(pre), makeSignalFn(path.liteIndexSeries), reviewContext)
     return { result, liteIndexSeries: path.liteIndexSeries, prices: path.prices }
   }
 
@@ -323,7 +325,7 @@ export function runForwardPlan(
     stitched: pre > 0 && stitchedRun.prices.length >= pre ? stitchedRun.prices[pre - 1]! : spotPrice,
     smooth: pre > 0 && smoothPath.prices.length >= pre ? smoothPath.prices[pre - 1]! : spotPrice,
   }
-  const smooth = runDrawdown(input, smoothDrawdown, makeSignalFn(null))
+  const smooth = runDrawdown(input, smoothDrawdown, makeSignalFn(null), reviewContext)
 
   // Tag stitched rows with the BMRI index used (backtest does this via caller too).
   for (let i = 0; i < stitched.rows.length; i++) {

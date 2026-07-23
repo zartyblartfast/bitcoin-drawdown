@@ -9,8 +9,8 @@
  */
 
 import { computeMonthlyWithdrawal, arvaMonthlyRate } from './strategy.js'
-import { SATS_PER_BTC, MONTHS_PER_YEAR, type DrawdownInput, type ProjectionResult, type ProjectionRow, type ProjectionSummary, type PhaseInfo, type UserPhase, type CycleSignal, type ReviewLog } from './types.js'
-import { findEntry } from './review.js'
+import { SATS_PER_BTC, MONTHS_PER_YEAR, type DrawdownInput, type ProjectionResult, type ProjectionRow, type ProjectionSummary, type ProjectionReviewInfo, type PhaseInfo, type UserPhase, type CycleSignal } from './types.js'
+import type { PlanBundle } from './planBundle.js'
 import { deriveTimeline, monthsBetweenYm } from './timeline.js'
 
 /** Parse "YYYY-MM" into {year, month}. */
@@ -72,11 +72,16 @@ export function inferPhase(input: DrawdownInput): PhaseInfo {
  * @param reviewLog     optional review log — if an entry has actualBtc set, it overrides the recommendation
  * @returns ProjectionResult with monthly rows and summary
  */
+export interface ReviewProjectionContext {
+  bundle: PlanBundle
+  asOfMonth: string
+}
+
 export function runDrawdown(
   input: DrawdownInput,
   monthlyPrices: number[],
   signalFn: (year: number, month: number) => CycleSignal,
-  reviewLog?: ReviewLog,
+  reviewContext?: ReviewProjectionContext,
 ): ProjectionResult {
   const warnings: string[] = []
   const phaseInfo = inferPhase(input)
@@ -116,9 +121,9 @@ export function runDrawdown(
     // Cycle signal for this month.
     const signal = signalFn(year, month)
 
-    // Check review log for an actual withdrawal.
-    const reviewEntry = reviewLog ? findEntry(reviewLog, year, month) : undefined
-    const reviewed = reviewEntry !== undefined
+    const monthKey = `${year}-${String(month).padStart(2, '0')}`
+    const facts = reviewFacts(reviewContext, monthKey)
+    const reviewed = facts.reviewed
 
     let withdrawalBtc: number
     let withdrawalFiat: number
@@ -126,37 +131,25 @@ export function runDrawdown(
     let cycleMultiplier = 1.0
     let deferredThisMonth = 0
 
-    // Drain the last sat(s): if balance rounds to ≤ 1 sat above retention, withdraw everything.
-    const startSats = Math.round(startBtc * SATS_PER_BTC)
-    const retentionSats = Math.round(retentionTargetBtc * SATS_PER_BTC)
-    if (startSats >= 1 && startSats <= retentionSats + 1) {
-      withdrawalBtc = Math.max(0, startBtc - retentionTargetBtc)
-      withdrawalFiat = withdrawalBtc * btcPrice
-      arvaTargetBtc = computeArvaRef(startBtc, retentionTargetBtc, btcPrice, monthlyRate, remainingMonths)
-      cycleMultiplier = signal.multiplier
-      deferredThisMonth = roundSats(arvaTargetBtc - withdrawalBtc)
-    } else if (reviewed && reviewEntry.actualBtc !== null) {
-      // User recorded an actual withdrawal — use it.
-      withdrawalBtc = Math.min(reviewEntry.actualBtc, Math.max(0, startBtc))
-      withdrawalFiat = withdrawalBtc * btcPrice
-      arvaTargetBtc = computeArvaRef(startBtc, retentionTargetBtc, btcPrice, monthlyRate, remainingMonths)
-      cycleMultiplier = signal.multiplier
-      deferredThisMonth = roundSats(arvaTargetBtc - withdrawalBtc)
-    } else {
-      // Compute the recommendation.
-      const result = computeMonthlyWithdrawal({
-        startBtc, retentionTargetBtc, btcPrice, remainingMonths,
-        monthlyRate, cycleSignal: signal, deferredPool,
-      })
-      arvaTargetBtc = result.arvaTargetBtc
-      cycleMultiplier = signal.multiplier
-      withdrawalBtc = result.recommendedBtc
-      withdrawalFiat = result.recommendedFiat
-      deferredThisMonth = result.deferredBtc
-      deferredPool = result.newDeferredPool
-    }
+    // Always calculate the model recommendation first. A factual review then
+    // replaces only this month's withdrawal and restarts future amortisation
+    // from the recorded balance, without inventing deferred-pool obligations.
+    const result = computeMonthlyWithdrawal({
+      startBtc, retentionTargetBtc, btcPrice, remainingMonths,
+      monthlyRate, cycleSignal: signal, deferredPool,
+    })
+    arvaTargetBtc = result.arvaTargetBtc
+    cycleMultiplier = signal.multiplier
+    withdrawalBtc = reviewed && facts.actualWithdrawalBtc !== null
+      ? Math.min(facts.actualWithdrawalBtc, Math.max(0, startBtc + facts.actualAddedBtc))
+      : result.recommendedBtc
+    withdrawalFiat = withdrawalBtc * btcPrice
+    deferredThisMonth = reviewed ? roundSats(arvaTargetBtc - withdrawalBtc) : result.deferredBtc
+    deferredPool = reviewed || facts.actualAddedBtc !== 0 || facts.reconciliationBtc !== 0
+      ? 0
+      : result.newDeferredPool
 
-    const endBtc = roundSats(Math.max(0, startBtc - withdrawalBtc))
+    const endBtc = roundSats(Math.max(0, startBtc + facts.actualAddedBtc + facts.reconciliationBtc - withdrawalBtc))
     const row: ProjectionRow = {
       year, month,
       ageFraction: Math.round(ageFrac * 100) / 100,
@@ -173,6 +166,7 @@ export function runDrawdown(
       endBtc,
       cycleRegime: signal.regime,
       depleted: false,
+      ...(facts.info ? { review: facts.info } : {}),
       reviewed,
     }
 
@@ -221,19 +215,44 @@ export function runDrawdown(
   return { rows, summary, warnings, phase: phaseInfo }
 }
 
-/** Compute a reference ARVA target (for review display). Coin-denominated, mirrors strategy.ts. */
-function computeArvaRef(
-  startBtc: number,
-  retentionTargetBtc: number,
-  btcPrice: number,
-  monthlyRate: number,
-  remainingMonths: number,
-): number {
-  void btcPrice // coin-denominated PMT — price does not enter the coin schedule
-  const spendableBtc = Math.max(0, startBtc - retentionTargetBtc)
-  if (remainingMonths <= 0 || spendableBtc <= 0) return 0
-  const pmt = (pv: number, r: number, n: number) => (pv * r) / (1 - Math.pow(1 + r, -n))
-  return roundSats(pmt(spendableBtc, monthlyRate, remainingMonths))
+interface ReviewFacts {
+  reviewed: boolean
+  actualWithdrawalBtc: number | null
+  actualAddedBtc: number
+  reconciliationBtc: number
+  info?: ProjectionReviewInfo
+}
+
+function reviewFacts(context: ReviewProjectionContext | undefined, month: string): ReviewFacts {
+  if (!context) return { reviewed: false, actualWithdrawalBtc: null, actualAddedBtc: 0, reconciliationBtc: 0 }
+  const events = context.bundle.events.filter(event => event.date.slice(0, 7) === month)
+  const withdrawalEvents = events.filter(event => event.kind === 'withdrawal')
+  const noWithdrawal = events.some(event => event.kind === 'no_withdrawal')
+  const actualWithdrawalBtc = withdrawalEvents.length > 0
+    ? roundSats(withdrawalEvents.reduce((total, event) => total + event.btcAmount, 0))
+    : noWithdrawal ? 0 : null
+  const actualAddedBtc = roundSats(events
+    .filter(event => event.kind === 'btc_added')
+    .reduce((total, event) => total + event.btcAmount, 0))
+  const reconciliationBtc = roundSats(context.bundle.reconciliations
+    .filter(reconciliation => reconciliation.date.slice(0, 7) === month)
+    .reduce((total, reconciliation) => total + reconciliation.adjustmentBtc, 0))
+  const snapshot = context.bundle.recommendations.find(recommendation => recommendation.month === month)
+  const rowKind: ProjectionReviewInfo['rowKind'] = month < context.asOfMonth
+    ? 'historical' : month === context.asOfMonth ? 'current_review' : 'projected'
+  return {
+    reviewed: actualWithdrawalBtc !== null,
+    actualWithdrawalBtc,
+    actualAddedBtc,
+    reconciliationBtc,
+    info: {
+      rowKind,
+      actualWithdrawalBtc,
+      actualAddedBtc,
+      reconciliationBtc,
+      snapshot: snapshot ? { recommendedBtc: snapshot.recommendedBtc, spotPrice: snapshot.spotPrice } : null,
+    },
+  }
 }
 
 /** Empty summary for zero-horizon edge case. */

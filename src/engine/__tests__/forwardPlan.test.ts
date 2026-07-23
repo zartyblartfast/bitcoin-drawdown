@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { runForwardPlan } from '../forwardPlan.js'
+import { createPlanBundle } from '../planBundle.js'
+import { DEFAULT_CYCLE_CONFIG } from '../types.js'
 import type { DrawdownInput } from '../types.js'
 import type { MeanReversionHistoryPoint, MeanReversionIndex } from '../../services/bitcoin-card/types.js'
 
@@ -116,6 +118,22 @@ describe('runForwardPlan', () => {
     // Residuals come from a history where liteIndex is 20 or 80.
     const tagged = result.stitched.rows.slice(0, 24).map(r => r.bmriIndex)
     expect(tagged.every(v => v === 20 || v === 80)).toBe(true)
+  })
+
+  it('passes review facts into both forward variants', () => {
+    const context = {
+      asOfMonth: '2026-07',
+      bundle: createPlanBundle(baseInput, 3, '2026-07-01T00:00:00.000Z', { id: 'plan-1', revisionId: 'revision-1' }),
+    }
+    context.bundle.events = [{
+      id: 'withdrawal-1', date: '2026-06-15', kind: 'withdrawal', btcAmount: 0.5,
+      fiatReceived: null, note: null, createdAt: '2026-06-15T00:00:00.000Z', updatedAt: '2026-06-15T00:00:00.000Z',
+    }]
+
+    const result = runForwardPlan(baseInput, bmriData(syntheticHistory()), 42, DEFAULT_CYCLE_CONFIG, 12, context)
+    expect(result.stitched.rows[0]!.actualBtc).toBe(0.5)
+    expect(result.smooth.rows[0]!.actualBtc).toBe(0.5)
+    expect(result.stitched.rows[1]!.recommendedBtc).toBeLessThan(result.stitched.rows[0]!.recommendedBtc)
   })
 
   it('degrades to a flat-spot projection when history is too short to fit', () => {
