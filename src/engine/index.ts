@@ -7,6 +7,12 @@ export {
   type PlanBundleValidation, type PlanBundleIds,
 } from './planBundle.js'
 export {
+  PLAN_BUNDLE_EXPORT_FILENAME,
+  loadPlanBundle, savePlanBundle, clearPlanBundle,
+  exportPlanBundleJson, importPlanBundleJson,
+  type PlanBundleImportResult,
+} from './planPersistence.js'
+export {
   deriveMonthStatus, replayLedger, createReconciliation,
   type MonthReviewState, type MonthReviewStatus, type LedgerAction, type LedgerReplay,
   type ReconciliationIds,
