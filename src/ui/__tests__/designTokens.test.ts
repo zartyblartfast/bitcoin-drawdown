@@ -7,14 +7,14 @@ const width = tailwindConfig.theme.extend.width as Record<string, string>
 
 describe('comfortable full-screen UI tokens', () => {
   it('keeps all ordinary reading and control text comfortably large', () => {
-    expect(fontSize.body[0]).toBe('1.125rem')
-    expect(fontSize.small[0]).toBe('1rem')
-    expect(fontSize.h2[0]).toBe('1.5rem')
+    expect(fontSize.body[0]).toBe('1.25rem')
+    expect(fontSize.small[0]).toBe('1.125rem')
+    expect(fontSize.h2[0]).toBe('1.625rem')
   })
 
   it('makes the outcome headline clearly dominant', () => {
-    expect(fontSize.h1[0]).toBe('2.25rem')
-    expect(fontSize.display[0]).toBe('3.5rem')
+    expect(fontSize.h1[0]).toBe('2.5rem')
+    expect(fontSize.display[0]).toBe('3.75rem')
   })
 
   it('uses almost all of a wide display instead of capping the work area narrowly', () => {

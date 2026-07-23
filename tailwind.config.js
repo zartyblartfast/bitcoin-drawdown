@@ -23,17 +23,17 @@ export default {
         danger: '#c5302d',
       },
       fontSize: {
-        // Comfort-first scale: ordinary reading and controls are 16–18px;
+        // Comfort-first scale: ordinary reading and controls are 18–20px;
         // 12px remains only for chart axes.
         // display: the page-level headline number (plan income answer).
         // h1: page title. h2: section/chart titles. body: default copy.
         // small: secondary copy. micro: axis ticks, dense table cells.
         micro: ['0.75rem', { lineHeight: '1rem' }],
-        small: ['1rem', { lineHeight: '1.5rem' }],
-        body: ['1.125rem', { lineHeight: '1.75rem' }],
-        h2: ['1.5rem', { lineHeight: '2rem', fontWeight: '600' }],
-        h1: ['2.25rem', { lineHeight: '2.75rem', fontWeight: '700' }],
-        display: ['3.5rem', { lineHeight: '4rem', fontWeight: '700' }],
+        small: ['1.125rem', { lineHeight: '1.75rem' }],
+        body: ['1.25rem', { lineHeight: '1.875rem' }],
+        h2: ['1.625rem', { lineHeight: '2.125rem', fontWeight: '600' }],
+        h1: ['2.5rem', { lineHeight: '3rem', fontWeight: '700' }],
+        display: ['3.75rem', { lineHeight: '4.25rem', fontWeight: '700' }],
       },
       maxWidth: {
         // Reading column for prose/status; the app uses width-shell (viewport-
