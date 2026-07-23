@@ -11,11 +11,15 @@ interface ProfileManagerProps {
   onExport: () => void
   onImport: () => void
   onDelete: (id: string) => void
+  resetOpen?: boolean
+  onResetRequest?: () => void
+  onResetAnyway?: () => void
+  onCancelReset?: () => void
 }
 
 const actionClass = 'px-2 py-1 text-small rounded border border-border text-slate-100 hover:border-accent hover:text-accent transition-colors'
 
-export function ProfileManager({ activeProfileId, profiles, reviewEventCounts, onOpen, onNew, onDuplicate, onRename, onExport, onImport, onDelete }: ProfileManagerProps) {
+export function ProfileManager({ activeProfileId, profiles, reviewEventCounts, onOpen, onNew, onDuplicate, onRename, onExport, onImport, onDelete, resetOpen = false, onResetRequest, onResetAnyway, onCancelReset }: ProfileManagerProps) {
   const active = profiles.find(profile => profile.id === activeProfileId)
   return <section className="mb-5 rounded-lg border border-border-strong bg-black/15 p-4" aria-label="Profile library">
     <div className="flex flex-wrap items-center justify-between gap-3">
@@ -25,6 +29,7 @@ export function ProfileManager({ activeProfileId, profiles, reviewEventCounts, o
       </div>
       <div className="flex flex-wrap gap-2">
         <button className={actionClass} onClick={onNew}>New</button>
+        <button className={`${actionClass} hover:border-danger hover:text-danger`} onClick={onResetRequest}>Reset</button>
         <button className={actionClass} onClick={() => active && onOpen(active.id)}>Open</button>
         <button className={actionClass} onClick={onDuplicate}>Duplicate</button>
         <button className={actionClass} onClick={onRename}>Rename</button>
@@ -34,6 +39,14 @@ export function ProfileManager({ activeProfileId, profiles, reviewEventCounts, o
       </div>
     </div>
     <p className="mt-3 text-small text-muted">Profiles live in this browser. Export to move one to another browser/device.</p>
+    {resetOpen && <div className="mt-3 rounded border border-danger/60 bg-danger/10 p-3" role="alert">
+      <p className="text-body text-slate-100">Create a fresh profile? Your current profile stays saved.</p>
+      <div className="mt-2 flex flex-wrap gap-2">
+        <button className={actionClass} onClick={onExport}>Export current profile</button>
+        <button className={`${actionClass} hover:border-danger hover:text-danger`} onClick={onResetAnyway}>Reset anyway</button>
+        <button className={actionClass} onClick={onCancelReset}>Cancel</button>
+      </div>
+    </div>}
     <ul className="mt-3 grid gap-2 sm:grid-cols-2" aria-label="Saved profiles">
       {profiles.map(profile => <li key={profile.id}>
         <button onClick={() => onOpen(profile.id)} className={`w-full rounded border p-3 text-left ${profile.id === activeProfileId ? 'border-accent bg-accent/10' : 'border-border hover:border-accent'}`}>

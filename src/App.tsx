@@ -31,6 +31,7 @@ export default function App() {
   const input = activeRevision.input
   const inflationPct = activeRevision.inflationPct
   const [configMessage, setConfigMessage] = useState<string | null>(null)
+  const [resetOpen, setResetOpen] = useState(false)
   const importFileRef = useRef<HTMLInputElement>(null)
   const [bmriData, setBmriData] = useState<MeanReversionIndex | null>(null)
   const [spotPrice, setSpotPrice] = useState<number | null>(null)
@@ -151,6 +152,7 @@ export default function App() {
       return
     }
     setPlanBundle(fresh)
+    setResetOpen(false)
     setConfigMessage('Fresh profile created; your previous profile remains saved.')
   }
 
@@ -240,6 +242,10 @@ export default function App() {
           onExport={handleExport}
           onImport={() => importFileRef.current?.click()}
           onDelete={removeProfile}
+          resetOpen={resetOpen}
+          onResetRequest={() => setResetOpen(true)}
+          onResetAnyway={handleReset}
+          onCancelReset={() => setResetOpen(false)}
         />
 
         <section className="mb-8 bg-card rounded-xl border border-border-strong p-5 sm:p-6 relative overflow-visible shadow-lg shadow-black/10">
@@ -259,7 +265,7 @@ export default function App() {
                       className="px-2 py-1 text-small rounded border border-border text-muted hover:text-slate-200 hover:border-accent transition-colors">
                       Import
                     </button>
-                    <button onClick={handleReset}
+                    <button onClick={() => setResetOpen(true)}
                       className="px-2 py-1 text-small rounded border border-border text-muted hover:text-slate-200 hover:border-danger transition-colors">
                       Reset
                     </button>
