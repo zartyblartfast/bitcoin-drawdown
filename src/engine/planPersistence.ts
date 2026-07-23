@@ -8,6 +8,8 @@ import { validateConfig } from './config.js'
 import type { CycleRegime, ReviewEntry, ReviewLog } from './types.js'
 
 const PLAN_BUNDLE_KEY = 'bitcoin-drawdown:plan-bundle'
+const PROFILE_LIBRARY_KEY = 'bitcoin-drawdown:profile-library'
+const PROFILE_BUNDLE_KEY_PREFIX = 'bitcoin-drawdown:plan-profile:'
 const LEGACY_CONFIG_KEY = 'bitcoin-drawdown:scenario-config'
 const LEGACY_REVIEW_KEY = 'bitcoin-drawdown:review-log'
 
@@ -60,6 +62,106 @@ export function validateProfileLibrary(raw: unknown): ProfileLibraryValidation {
     return { ok: false, errors: ['activeProfileId must be null or identify an indexed profile'] }
   }
   return { ok: true, errors: [] }
+}
+
+/** Returns the valid profile index, or null when this browser has none or it is corrupt. */
+export function loadProfileLibrary(): ProfileLibrary | null {
+  try {
+    const raw = localStorage.getItem(PROFILE_LIBRARY_KEY)
+    if (!raw) return null
+    const parsed: unknown = JSON.parse(raw)
+    return validateProfileLibrary(parsed).ok ? parsed as ProfileLibrary : null
+  } catch {
+    return null
+  }
+}
+
+/** Loads one complete profile only when its bundle is valid and belongs to that profile ID. */
+export function loadProfile(id: string): PlanBundle | null {
+  if (!isNonBlankString(id)) return null
+  const library = loadProfileLibrary()
+  if (!library?.profiles.some((profile) => profile.id === id)) return null
+  try {
+    const raw = localStorage.getItem(profileBundleKey(id))
+    if (!raw) return null
+    const parsed: unknown = JSON.parse(raw)
+    return validatePlanBundle(parsed).ok && (parsed as PlanBundle).metadata.id === id
+      ? parsed as PlanBundle
+      : null
+  } catch {
+    return null
+  }
+}
+
+/** Stores a valid complete profile before indexing it, so the index never points to a missing bundle. */
+export function createProfile(bundle: PlanBundle): boolean {
+  if (!validatePlanBundle(bundle).ok) return false
+  const existing = loadProfileLibrary()
+  if (existing?.profiles.some((profile) => profile.id === bundle.metadata.id)) return false
+  const library: ProfileLibrary = existing ?? {
+    version: CURRENT_PROFILE_LIBRARY_VERSION,
+    activeProfileId: null,
+    profiles: [],
+  }
+  const next: ProfileLibrary = {
+    ...library,
+    activeProfileId: library.activeProfileId ?? bundle.metadata.id,
+    profiles: [...library.profiles, {
+      id: bundle.metadata.id,
+      name: bundle.metadata.name,
+      createdAt: bundle.metadata.createdAt,
+      updatedAt: bundle.metadata.createdAt,
+    }],
+  }
+  try {
+    localStorage.setItem(profileBundleKey(bundle.metadata.id), JSON.stringify(bundle))
+    if (!writeProfileLibrary(next)) return false
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** Saves an existing complete profile and refreshes only its library summary. */
+export function saveProfile(bundle: PlanBundle, updatedAt = new Date().toISOString()): boolean {
+  if (!validatePlanBundle(bundle).ok || !isIsoTimestamp(updatedAt)) return false
+  const library = loadProfileLibrary()
+  if (!library) return false
+  const profileIndex = library.profiles.findIndex((profile) => profile.id === bundle.metadata.id)
+  if (profileIndex === -1) return false
+  const next: ProfileLibrary = {
+    ...library,
+    profiles: library.profiles.map((profile, index) => index === profileIndex
+      ? { ...profile, name: bundle.metadata.name, updatedAt }
+      : profile),
+  }
+  try {
+    localStorage.setItem(profileBundleKey(bundle.metadata.id), JSON.stringify(bundle))
+    return writeProfileLibrary(next)
+  } catch {
+    return false
+  }
+}
+
+/** Selects an existing profile without altering any complete profile bundle. */
+export function setActiveProfile(id: string): boolean {
+  const library = loadProfileLibrary()
+  if (!library || !library.profiles.some((profile) => profile.id === id) || !loadProfile(id)) return false
+  return writeProfileLibrary({ ...library, activeProfileId: id })
+}
+
+function writeProfileLibrary(library: ProfileLibrary): boolean {
+  if (!validateProfileLibrary(library).ok) return false
+  try {
+    localStorage.setItem(PROFILE_LIBRARY_KEY, JSON.stringify(library))
+    return true
+  } catch {
+    return false
+  }
+}
+
+function profileBundleKey(id: string): string {
+  return `${PROFILE_BUNDLE_KEY_PREFIX}${id}`
 }
 
 /** Filename suggested to callers when exporting the complete portable plan. */
