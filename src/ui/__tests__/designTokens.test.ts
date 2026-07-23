@@ -3,16 +3,21 @@ import { describe, expect, it } from 'vitest'
 import tailwindConfig from '../../../tailwind.config.js'
 
 const fontSize = tailwindConfig.theme.extend.fontSize as Record<string, [string, Record<string, string>]>
+const width = tailwindConfig.theme.extend.width as Record<string, string>
 
-describe('readable UI typography tokens', () => {
-  it('keeps interactive and explanatory text at readable desktop sizes', () => {
-    expect(fontSize.body[0]).toBe('1rem')
-    expect(fontSize.small[0]).toBe('0.875rem')
-    expect(fontSize.h2[0]).toBe('1.25rem')
+describe('comfortable full-screen UI tokens', () => {
+  it('keeps all ordinary reading and control text comfortably large', () => {
+    expect(fontSize.body[0]).toBe('1.125rem')
+    expect(fontSize.small[0]).toBe('1rem')
+    expect(fontSize.h2[0]).toBe('1.5rem')
   })
 
-  it('gives the outcome headline substantially more visual weight', () => {
-    expect(fontSize.h1[0]).toBe('1.75rem')
-    expect(fontSize.display[0]).toBe('2.5rem')
+  it('makes the outcome headline clearly dominant', () => {
+    expect(fontSize.h1[0]).toBe('2.25rem')
+    expect(fontSize.display[0]).toBe('3.5rem')
+  })
+
+  it('uses almost all of a wide display instead of capping the work area narrowly', () => {
+    expect(width.shell).toBe('clamp(20rem, 96vw, 180rem)')
   })
 })
