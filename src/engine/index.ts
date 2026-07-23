@@ -13,7 +13,7 @@ export {
 } from './reviewLedger.js'
 export { computeCycleSignal, regimeFromBmri, regimeFromRiskBand, buildCycleSignalsFromHistory, getSignalForMonth } from './cycleSignal.js'
 export { computeMonthlyWithdrawal, computeArvaTarget, arvaMonthlyRate } from './strategy.js'
-export { runDrawdown, inferPhase, horizonMonths } from './simulator.js'
+export { runDrawdown, inferPhase, horizonMonths, type ReviewProjectionContext } from './simulator.js'
 export { deriveTimeline, parseYearMonth, monthsBetweenYm, type Timeline } from './timeline.js'
 export { runBacktest, resampleToMonthEnd, rebasePricePath, extendWithPowerLaw, buildPreInitiationPath } from './backtest.js'
 export { runForwardPlan, type ForwardPlanResult } from './forwardPlan.js'
