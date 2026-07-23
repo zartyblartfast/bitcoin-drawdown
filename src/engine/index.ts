@@ -8,9 +8,10 @@ export {
 } from './planBundle.js'
 export {
   PLAN_BUNDLE_EXPORT_FILENAME,
+  CURRENT_PROFILE_LIBRARY_VERSION, validateProfileLibrary,
   loadPlanBundle, savePlanBundle, clearPlanBundle,
   exportPlanBundleJson, importPlanBundleJson,
-  type PlanBundleImportResult,
+  type PlanBundleImportResult, type ProfileLibrary, type ProfileSummary, type ProfileLibraryValidation,
 } from './planPersistence.js'
 export {
   deriveMonthStatus, replayLedger, createReconciliation,

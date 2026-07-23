@@ -11,6 +11,57 @@ const PLAN_BUNDLE_KEY = 'bitcoin-drawdown:plan-bundle'
 const LEGACY_CONFIG_KEY = 'bitcoin-drawdown:scenario-config'
 const LEGACY_REVIEW_KEY = 'bitcoin-drawdown:review-log'
 
+/** Current schema version for the browser-local complete-profile index. */
+export const CURRENT_PROFILE_LIBRARY_VERSION = 1
+
+export interface ProfileSummary {
+  id: string
+  name: string
+  createdAt: string
+  updatedAt: string
+}
+
+export interface ProfileLibrary {
+  version: typeof CURRENT_PROFILE_LIBRARY_VERSION
+  activeProfileId: string | null
+  profiles: ProfileSummary[]
+}
+
+export interface ProfileLibraryValidation {
+  ok: boolean
+  errors: string[]
+}
+
+/** Validates only the profile-library index; each complete plan is validated separately. */
+export function validateProfileLibrary(raw: unknown): ProfileLibraryValidation {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    return { ok: false, errors: ['Profile library must be an object'] }
+  }
+  const library = raw as Record<string, unknown>
+  if (library.version !== CURRENT_PROFILE_LIBRARY_VERSION) {
+    return { ok: false, errors: [`Unsupported profile library version: ${String(library.version)}`] }
+  }
+  if (!Array.isArray(library.profiles)) return { ok: false, errors: ['profiles must be an array'] }
+  const ids = new Set<string>()
+  for (const profile of library.profiles) {
+    if (typeof profile !== 'object' || profile === null || Array.isArray(profile)) {
+      return { ok: false, errors: ['each profile must be an object'] }
+    }
+    const summary = profile as Record<string, unknown>
+    if (!isNonBlankString(summary.id)) return { ok: false, errors: ['profile ID must be non-blank'] }
+    if (ids.has(summary.id)) return { ok: false, errors: ['profiles IDs must be unique'] }
+    ids.add(summary.id)
+    if (!isNonBlankString(summary.name)) return { ok: false, errors: ['profile name must be non-blank'] }
+    if (!isIsoTimestamp(summary.createdAt) || !isIsoTimestamp(summary.updatedAt)) {
+      return { ok: false, errors: ['profile timestamps must be ISO timestamps'] }
+    }
+  }
+  if (library.activeProfileId !== null && (!isNonBlankString(library.activeProfileId) || !ids.has(library.activeProfileId))) {
+    return { ok: false, errors: ['activeProfileId must be null or identify an indexed profile'] }
+  }
+  return { ok: true, errors: [] }
+}
+
 /** Filename suggested to callers when exporting the complete portable plan. */
 export const PLAN_BUNDLE_EXPORT_FILENAME = 'bitcoin-drawdown-plan.json'
 
@@ -167,6 +218,14 @@ function isMigratableReviewEntry(entry: unknown): entry is ReviewEntry {
 
 function finiteNonNegative(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0
+}
+
+function isNonBlankString(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0
+}
+
+function isIsoTimestamp(value: unknown): value is string {
+  return typeof value === 'string' && !Number.isNaN(Date.parse(value))
 }
 
 function isCycleRegime(value: unknown): value is CycleRegime {
