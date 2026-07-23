@@ -150,6 +150,51 @@ export function setActiveProfile(id: string): boolean {
   return writeProfileLibrary({ ...library, activeProfileId: id })
 }
 
+export interface DuplicateProfileOptions {
+  id: string
+  name: string
+  createdAt: string
+}
+
+/** Copies every plan and Review fact into a separately addressable new profile. */
+export function duplicateProfile(sourceId: string, options: DuplicateProfileOptions): PlanBundle | null {
+  if (!isNonBlankString(options.id) || !isNonBlankString(options.name) || !isIsoTimestamp(options.createdAt)) return null
+  const source = loadProfile(sourceId)
+  const library = loadProfileLibrary()
+  if (!source || !library || library.profiles.some((profile) => profile.id === options.id)) return null
+  const duplicate = JSON.parse(JSON.stringify(source)) as PlanBundle
+  duplicate.metadata = { id: options.id, name: options.name, createdAt: options.createdAt }
+  return createProfile(duplicate) ? duplicate : null
+}
+
+/** Validates portable JSON first, then adds it as a separate complete profile. */
+export function importProfileIntoLibrary(text: string, options: DuplicateProfileOptions): PlanBundleImportResult {
+  const result = importPlanBundleJson(text)
+  if (!result.bundle) return result
+  if (!isNonBlankString(options.id) || !isNonBlankString(options.name) || !isIsoTimestamp(options.createdAt)) {
+    return { bundle: null, errors: ['Imported profile needs a new ID, name, and ISO creation timestamp'] }
+  }
+  const imported = JSON.parse(JSON.stringify(result.bundle)) as PlanBundle
+  imported.metadata = { id: options.id, name: options.name, createdAt: options.createdAt }
+  return createProfile(imported)
+    ? { bundle: imported, errors: [] }
+    : { bundle: null, errors: ['Could not add imported profile to this browser library'] }
+}
+
+/** Deletes only a non-active profile; selecting a replacement is required first. */
+export function deleteProfile(id: string): boolean {
+  const library = loadProfileLibrary()
+  if (!library || library.activeProfileId === id || !library.profiles.some((profile) => profile.id === id)) return false
+  const next: ProfileLibrary = { ...library, profiles: library.profiles.filter((profile) => profile.id !== id) }
+  if (!writeProfileLibrary(next)) return false
+  try {
+    localStorage.removeItem(profileBundleKey(id))
+    return true
+  } catch {
+    return false
+  }
+}
+
 function writeProfileLibrary(library: ProfileLibrary): boolean {
   if (!validateProfileLibrary(library).ok) return false
   try {

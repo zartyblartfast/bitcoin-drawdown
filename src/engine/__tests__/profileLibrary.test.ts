@@ -3,6 +3,10 @@ import {
   CURRENT_PROFILE_LIBRARY_VERSION,
   createPlanBundle,
   createProfile,
+  deleteProfile,
+  duplicateProfile,
+  exportPlanBundleJson,
+  importProfileIntoLibrary,
   loadProfile,
   loadProfileLibrary,
   saveProfile,
@@ -155,5 +159,95 @@ describe('ProfileLibrary persistence', () => {
     store.set('bitcoin-drawdown:plan-profile:unindexed-plan', JSON.stringify(unindexedBundle))
 
     expect(loadProfile('unindexed-plan')).toBeNull()
+  })
+
+  it('duplicates the complete profile under a new ID and leaves the source untouched', () => {
+    const source = createPlanBundle(input, 3, '2026-07-23T12:00:00.000Z', {
+      id: 'plan-a', name: 'Plan A', revisionId: 'revision-a',
+    })
+    source.events = [{
+      id: 'event-a', date: '2028-07-15', kind: 'withdrawal', btcAmount: 0.01,
+      fiatReceived: 600, note: 'Source event', createdAt: '2026-07-23T12:00:00.000Z', updatedAt: '2026-07-23T12:00:00.000Z',
+    }]
+    expect(createProfile(source)).toBe(true)
+
+    const duplicate = duplicateProfile('plan-a', {
+      id: 'plan-copy', name: 'Plan A copy', createdAt: '2026-07-24T12:00:00.000Z',
+    })
+
+    expect(duplicate).toMatchObject({
+      metadata: { id: 'plan-copy', name: 'Plan A copy', createdAt: '2026-07-24T12:00:00.000Z' },
+      events: source.events,
+    })
+    expect(loadProfile('plan-a')).toEqual(source)
+    expect(loadProfile('plan-copy')).toEqual(duplicate)
+  })
+
+  it('imports a complete profile alongside the active profile instead of replacing it', () => {
+    const active = createPlanBundle(input, 3, '2026-07-23T12:00:00.000Z', {
+      id: 'active-plan', name: 'Active plan', revisionId: 'revision-active',
+    })
+    const imported = createPlanBundle(input, 3, '2026-07-23T12:00:00.000Z', {
+      id: 'portable-plan', name: 'Portable plan', revisionId: 'revision-portable',
+    })
+    imported.events = [{
+      id: 'imported-event', date: '2028-07-15', kind: 'withdrawal', btcAmount: 0.01,
+      fiatReceived: 600, note: 'Portable fact', createdAt: '2026-07-23T12:00:00.000Z', updatedAt: '2026-07-23T12:00:00.000Z',
+    }]
+    expect(createProfile(active)).toBe(true)
+
+    const result = importProfileIntoLibrary(exportPlanBundleJson(imported), {
+      id: 'imported-plan', name: 'Imported plan', createdAt: '2026-07-24T12:00:00.000Z',
+    })
+
+    expect(result).toEqual({ bundle: expect.objectContaining({
+      metadata: expect.objectContaining({ id: 'imported-plan', name: 'Imported plan' }),
+      events: imported.events,
+    }), errors: [] })
+    expect(loadProfileLibrary()?.activeProfileId).toBe('active-plan')
+    expect(loadProfile('active-plan')).toEqual(active)
+    expect(loadProfile('imported-plan')?.events).toEqual(imported.events)
+  })
+
+  it('deletes a non-active profile without changing the active complete profile', () => {
+    const active = createPlanBundle(input, 3, '2026-07-23T12:00:00.000Z', {
+      id: 'active-plan', name: 'Active plan', revisionId: 'revision-active',
+    })
+    const removable = createPlanBundle(input, 3, '2026-07-23T12:00:00.000Z', {
+      id: 'removable-plan', name: 'Removable plan', revisionId: 'revision-removable',
+    })
+    expect(createProfile(active)).toBe(true)
+    expect(createProfile(removable)).toBe(true)
+
+    expect(deleteProfile('removable-plan')).toBe(true)
+    expect(loadProfileLibrary()).toMatchObject({
+      activeProfileId: 'active-plan',
+      profiles: [{ id: 'active-plan' }],
+    })
+    expect(loadProfile('active-plan')).toEqual(active)
+    expect(loadProfile('removable-plan')).toBeNull()
+  })
+
+  it('rejects malformed import JSON without changing the active profile', () => {
+    const active = createPlanBundle(input, 3, '2026-07-23T12:00:00.000Z', {
+      id: 'active-plan', name: 'Active plan', revisionId: 'revision-active',
+    })
+    expect(createProfile(active)).toBe(true)
+
+    expect(importProfileIntoLibrary('{not JSON', {
+      id: 'imported-plan', name: 'Imported plan', createdAt: '2026-07-24T12:00:00.000Z',
+    })).toEqual({ bundle: null, errors: ['File is not valid JSON'] })
+    expect(loadProfileLibrary()?.activeProfileId).toBe('active-plan')
+    expect(loadProfile('active-plan')).toEqual(active)
+  })
+
+  it('guards deletion of the active profile', () => {
+    const active = createPlanBundle(input, 3, '2026-07-23T12:00:00.000Z', {
+      id: 'active-plan', name: 'Active plan', revisionId: 'revision-active',
+    })
+    expect(createProfile(active)).toBe(true)
+
+    expect(deleteProfile('active-plan')).toBe(false)
+    expect(loadProfile('active-plan')).toEqual(active)
   })
 })

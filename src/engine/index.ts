@@ -9,7 +9,7 @@ export {
 export {
   PLAN_BUNDLE_EXPORT_FILENAME,
   CURRENT_PROFILE_LIBRARY_VERSION, validateProfileLibrary,
-  loadProfileLibrary, createProfile, loadProfile, saveProfile, setActiveProfile,
+  loadProfileLibrary, createProfile, loadProfile, saveProfile, setActiveProfile, duplicateProfile, importProfileIntoLibrary, deleteProfile,
   loadPlanBundle, savePlanBundle, clearPlanBundle,
   exportPlanBundleJson, importPlanBundleJson,
   type PlanBundleImportResult, type ProfileLibrary, type ProfileSummary, type ProfileLibraryValidation,
