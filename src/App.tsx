@@ -3,7 +3,7 @@ import {
   runBacktest, inferPhase,
   deriveTimeline, buildPreInitiationPath,
   resampleToMonthEnd, fitPowerLaw,
-  openProfileSession, saveProfile, createProfile, setActiveProfile, exportPlanBundleJson, importPlanBundleJson,
+  openProfileSession, saveProfile, createProfile, setActiveProfile, loadProfileLibrary, loadProfile, duplicateProfile, deleteProfile, exportPlanBundleJson, importPlanBundleJson,
   createPlanBundle, PLAN_BUNDLE_EXPORT_FILENAME, DEFAULT_PERSISTED_CONFIG,
   DEFAULT_CYCLE_CONFIG, type DrawdownInput, type BacktestResult, type PhaseInfo,
   type PlanBundle,
@@ -11,7 +11,7 @@ import {
 } from './engine'
 import { getMeanReversionIndex, getPrice } from './services/bitcoin-card'
 import type { MeanReversionIndex } from './services/bitcoin-card/types.js'
-import { NumField, DecimalField, TextField, IncomeShapeSelector, Info, fmt$ } from './ui'
+import { NumField, DecimalField, TextField, IncomeShapeSelector, Info, ProfileManager, fmt$ } from './ui'
 import { PlanView } from './views/PlanView'
 import { BacktestView } from './views/BacktestView'
 import { WindowsView } from './views/WindowsView'
@@ -154,6 +154,32 @@ export default function App() {
     setConfigMessage('Fresh profile created; your previous profile remains saved.')
   }
 
+  const profileLibrary = loadProfileLibrary()
+  const profileEventCounts = Object.fromEntries((profileLibrary?.profiles ?? []).map(profile => [profile.id, loadProfile(profile.id)?.events.length ?? 0]))
+
+  const openProfile = (id: string) => {
+    const profile = loadProfile(id)
+    if (profile && setActiveProfile(id)) setPlanBundle(profile)
+  }
+  const createFreshProfile = () => {
+    const fresh = createPlanBundle(DEFAULT_INPUT, DEFAULT_INFLATION_PCT, new Date().toISOString())
+    if (createProfile(fresh) && setActiveProfile(fresh.metadata.id)) setPlanBundle(fresh)
+  }
+  const duplicateActiveProfile = () => {
+    const now = new Date().toISOString()
+    const id = crypto.randomUUID()
+    const duplicate = duplicateProfile(planBundle.metadata.id, { id, name: `${planBundle.metadata.name} copy`, createdAt: now })
+    if (duplicate) openProfile(duplicate.metadata.id)
+  }
+  const renameActiveProfile = () => {
+    const name = window.prompt('Profile name', planBundle.metadata.name)
+    if (name?.trim()) setPlanBundle(prev => ({ ...prev, metadata: { ...prev.metadata, name: name.trim() } }))
+  }
+  const removeProfile = (id: string) => {
+    if (id === planBundle.metadata.id) { setConfigMessage('Open another profile before deleting this one.'); return }
+    setConfigMessage(deleteProfile(id) ? 'Profile deleted.' : 'Could not delete that profile.')
+  }
+
   return (
     <div className="min-h-screen">
       {/* Page shell: the column scales WITH the viewport (92vw, clamped)
@@ -202,6 +228,19 @@ export default function App() {
             </button>
           </div>
         )}
+
+        <ProfileManager
+          activeProfileId={profileLibrary?.activeProfileId ?? null}
+          profiles={profileLibrary?.profiles ?? []}
+          reviewEventCounts={profileEventCounts}
+          onOpen={openProfile}
+          onNew={createFreshProfile}
+          onDuplicate={duplicateActiveProfile}
+          onRename={renameActiveProfile}
+          onExport={handleExport}
+          onImport={() => importFileRef.current?.click()}
+          onDelete={removeProfile}
+        />
 
         <section className="mb-8 bg-card rounded-xl border border-border-strong p-5 sm:p-6 relative overflow-visible shadow-lg shadow-black/10">
           <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 mb-4">
