@@ -71,9 +71,9 @@ export function PlanView({ plan, input }: { plan: ForwardPlanResult; input: Draw
   return (
     <div className="space-y-10">
       {/* ── Hero: the answer, then the shape in plain words ── */}
-      <div className="grid gap-6 rounded-xl border border-border-strong bg-card p-6 sm:p-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,36rem)] lg:items-end shadow-lg shadow-black/10">
+      <div className="rounded-xl border border-border-strong bg-card p-6 sm:p-8 shadow-lg shadow-black/10">
         <div>
-          <p className="text-h2 font-semibold text-slate-100 tabular-nums leading-snug">
+          <p className="text-h1 text-slate-100 tabular-nums leading-snug">
             About <span className="text-accent">{fmt$(start)}</span> a month to start.
           </p>
           <p className="text-body text-muted mt-2 max-w-prose">
@@ -81,14 +81,14 @@ export function PlanView({ plan, input }: { plan: ForwardPlanResult; input: Draw
             with {endPhrase}.
           </p>
         </div>
-        <div className="grid grid-cols-2 gap-3">
-          <Card label="Monthly income, final year" value={fmt$(end)} />
-          <Card label="Income change, start → final" value={incomeChange} />
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 mt-6">
+          <Card label="Monthly income, final year" value={fmt$(end)} emphasis />
+          <Card label="Income change, start → final" value={incomeChange} emphasis />
           <Card label={`BTC left at age ${input.planningAge}`} value={finalBtc > 0.00000001 ? btc(finalBtc) : '—'}
-            title={input.retentionPct > 0 ? 'The retention floor: this much is never spent' : 'Designed to amortize to zero at the planning age'} />
+            title={input.retentionPct > 0 ? 'The retention floor: this much is never spent' : 'Designed to amortize to zero at the planning age'} emphasis />
           <Card label="Stack lasts until"
             value={depletionAge !== null ? `age ${depletionAge.toFixed(1)}` : `age ${input.planningAge}+`}
-            tone={stackTone} />
+            tone={stackTone} emphasis />
         </div>
       </div>
 
