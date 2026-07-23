@@ -3,7 +3,7 @@ import {
   runBacktest, inferPhase,
   deriveTimeline, buildPreInitiationPath,
   resampleToMonthEnd, fitPowerLaw,
-  openProfileSession, saveProfile, createProfile, setActiveProfile, loadProfileLibrary, loadProfile, duplicateProfile, deleteProfile, exportPlanBundleJson, importPlanBundleJson,
+  openProfileSession, saveProfile, createProfile, setActiveProfile, loadProfileLibrary, loadProfile, duplicateProfile, deleteProfile, importProfileIntoLibrary, exportPlanBundleJson, importPlanBundleJson,
   createPlanBundle, PLAN_BUNDLE_EXPORT_FILENAME, DEFAULT_PERSISTED_CONFIG,
   DEFAULT_CYCLE_CONFIG, type DrawdownInput, type BacktestResult, type PhaseInfo,
   type PlanBundle,
@@ -133,13 +133,19 @@ export default function App() {
 
   // Invalid bundles never touch the current plan.
   const handleImportFile = async (file: File) => {
-    const result = importPlanBundleJson(await file.text())
+    const text = await file.text()
+    const result = importPlanBundleJson(text)
     if (!result.bundle) {
       setConfigMessage(`Import failed: ${result.errors.join('; ')}`)
       return
     }
-    if (!createProfile(result.bundle)) {
-      setConfigMessage('Import failed: this profile already exists in this browser.')
+    const imported = importProfileIntoLibrary(text, {
+      id: crypto.randomUUID(),
+      name: `${result.bundle.metadata.name} imported`,
+      createdAt: new Date().toISOString(),
+    })
+    if (!imported.bundle) {
+      setConfigMessage(`Import failed: ${imported.errors.join('; ')}`)
       return
     }
     setConfigMessage(`Imported complete profile from ${file.name}. Open it from the profile manager.`)
