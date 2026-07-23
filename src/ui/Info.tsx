@@ -25,8 +25,10 @@ export function Info({ caption, children }: { caption: string; children?: ReactN
         onClick={() => setOpen(o => !o)}
         aria-label={open ? 'Close info' : `More info: ${caption}`}
         aria-expanded={open}
-        className={`w-4 h-4 rounded-full border text-[10px] leading-none inline-flex items-center justify-center transition-colors ${
-          open ? 'border-accent text-accent' : 'border-border text-muted hover:text-slate-200 hover:border-accent'
+        className={`w-7 h-7 rounded-full border-2 text-[14px] font-bold leading-none inline-flex items-center justify-center bg-card-soft shadow-sm shadow-black/50 transition-colors focus:outline-none focus:ring-2 focus:ring-accent focus:ring-offset-2 focus:ring-offset-app ${
+          open
+            ? 'border-accent bg-accent text-app'
+            : 'border-accent/80 text-accent-soft hover:border-accent hover:bg-accent hover:text-app'
         }`}>
         i
       </button>
