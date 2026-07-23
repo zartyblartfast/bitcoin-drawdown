@@ -6,6 +6,11 @@ export {
   type ReviewEventKind, type RecommendationSnapshot, type BalanceReconciliation,
   type PlanBundleValidation, type PlanBundleIds,
 } from './planBundle.js'
+export {
+  deriveMonthStatus, replayLedger, createReconciliation,
+  type MonthReviewState, type MonthReviewStatus, type LedgerAction, type LedgerReplay,
+  type ReconciliationIds,
+} from './reviewLedger.js'
 export { computeCycleSignal, regimeFromBmri, regimeFromRiskBand, buildCycleSignalsFromHistory, getSignalForMonth } from './cycleSignal.js'
 export { computeMonthlyWithdrawal, computeArvaTarget, arvaMonthlyRate } from './strategy.js'
 export { runDrawdown, inferPhase, horizonMonths } from './simulator.js'
