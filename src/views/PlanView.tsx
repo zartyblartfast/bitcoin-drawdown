@@ -5,6 +5,12 @@ import { detectTailCollapse, type ForwardPlanResult, type DrawdownInput } from '
 import { Card, Info, fmt$, btc } from '../ui'
 import { SERIES, AXIS_TICK, AXIS_STROKE, GRID_PROPS, TOOLTIP_STYLE } from '../tokens'
 
+export function incomeChangeLabel(start: number, end: number): string {
+  if (start <= 0) return '—'
+  const change = Math.round(((end / start) - 1) * 100)
+  return `${change >= 0 ? '+' : '−'}${Math.abs(change)}%`
+}
+
 /**
  * PlanView — the forward "what do I get?" tab. One strong vertical rhythm:
  *   1. HERO — the headline answer (start income) + supporting shape sentence
@@ -24,6 +30,7 @@ export function PlanView({ plan, input }: { plan: ForwardPlanResult; input: Draw
   // deliberately coarse — this sentence is orientation, not measurement.
   const start = stats.startingMonthlyIncome
   const end = stats.finalYearMonthlyIncome
+  const incomeChange = incomeChangeLabel(start, end)
   const shape = start > 0 && end > 0
     ? end >= start * 1.2 ? 'rises toward the later years'
     : end <= start / 1.2 ? 'is higher at the start and tapers off'
@@ -64,7 +71,7 @@ export function PlanView({ plan, input }: { plan: ForwardPlanResult; input: Draw
   return (
     <div className="space-y-10">
       {/* ── Hero: the answer, then the shape in plain words ── */}
-      <div className="grid gap-6 rounded-xl border border-border-strong bg-card p-6 sm:p-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,20rem)] lg:items-end shadow-lg shadow-black/10">
+      <div className="grid gap-6 rounded-xl border border-border-strong bg-card p-6 sm:p-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,36rem)] lg:items-end shadow-lg shadow-black/10">
         <div>
           <p className="text-display text-slate-100 tabular-nums leading-tight">
             About <span className="text-accent">{fmt$(start)}</span> a month to start.
@@ -74,24 +81,20 @@ export function PlanView({ plan, input }: { plan: ForwardPlanResult; input: Draw
             with {endPhrase}.
           </p>
         </div>
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-1">
+        <div className="grid grid-cols-2 gap-3">
           <Card label="Monthly income, final year" value={fmt$(end)} />
+          <Card label="Income change, start → final" value={incomeChange} />
+          <Card label={`BTC left at age ${input.planningAge}`} value={finalBtc > 0.00000001 ? btc(finalBtc) : '—'}
+            title={input.retentionPct > 0 ? 'The retention floor: this much is never spent' : 'Designed to amortize to zero at the planning age'} />
           <Card label="Stack lasts until"
             value={depletionAge !== null ? `age ${depletionAge.toFixed(1)}` : `age ${input.planningAge}+`}
             tone={stackTone} />
         </div>
       </div>
 
-      {/* ── The chart: dominant. Side rail carries the two secondary facts. ── */}
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,13rem)]">
-        <div className="rounded-xl border border-border bg-card p-5 sm:p-6">
-          <PlanChart stitched={stitched} smooth={smooth} initiationDate={input.initiationDate} spotPrice={plan.spotPrice} anchorMonth={plan.anchorMonth} pauseNote={pauseNote} methodNotes={methodNotes} />
-        </div>
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-1 lg:content-start">
-          <Card label="Monthly income, first year" value={fmt$(start)} />
-          <Card label={`BTC left at ${input.planningAge}`} value={finalBtc > 0.00000001 ? btc(finalBtc) : '—'}
-            title={input.retentionPct > 0 ? 'The retention floor: this much is never spent' : 'Designed to amortize to zero at the planning age'} />
-        </div>
+      {/* ── The chart: evidence after the scenario-sensitive overview. ── */}
+      <div className="rounded-xl border border-border bg-card p-5 sm:p-6">
+        <PlanChart stitched={stitched} smooth={smooth} initiationDate={input.initiationDate} spotPrice={plan.spotPrice} anchorMonth={plan.anchorMonth} pauseNote={pauseNote} methodNotes={methodNotes} />
       </div>
 
       {/* ── Tail collapse warning (conditional) ── */}
