@@ -57,6 +57,35 @@ function isFiniteNumber(v: unknown): v is number {
   return typeof v === 'number' && Number.isFinite(v)
 }
 
+/** Validate a DrawdownInput-shaped value for every persistence surface. */
+export function validateDrawdownInput(input: unknown): string[] {
+  const errors: string[] = []
+  if (typeof input !== 'object' || input === null) return ['Missing "input" object']
+  const value = input as Record<string, unknown>
+  if (typeof value.preInitiationDate !== 'string' || !YEAR_MONTH_RE.test(value.preInitiationDate)) {
+    errors.push('input.preInitiationDate must be "YYYY-MM"')
+  }
+  if (!isFiniteNumber(value.ageAtPreInitiation) || value.ageAtPreInitiation < 18 || value.ageAtPreInitiation > 110) {
+    errors.push('input.ageAtPreInitiation must be a number 18–110')
+  }
+  if (typeof value.initiationDate !== 'string' || !YEAR_MONTH_RE.test(value.initiationDate)) {
+    errors.push('input.initiationDate must be "YYYY-MM"')
+  }
+  if (!isFiniteNumber(value.planningAge) || value.planningAge < 40 || value.planningAge > 120) {
+    errors.push('input.planningAge must be a number 40–120')
+  }
+  if (!isFiniteNumber(value.btcBalance) || value.btcBalance < 0 || value.btcBalance > 21_000_000) {
+    errors.push('input.btcBalance must be a number 0–21,000,000')
+  }
+  if (!isFiniteNumber(value.retentionPct) || value.retentionPct < 0 || value.retentionPct > 100) {
+    errors.push('input.retentionPct must be a number 0–100')
+  }
+  if (!isFiniteNumber(value.planningDiscountPct) || value.planningDiscountPct < 0 || value.planningDiscountPct > 50) {
+    errors.push('input.planningDiscountPct must be a number 0–50')
+  }
+  return errors
+}
+
 /**
  * Structural + range validation. Returns a list of human-readable problems;
  * empty list means the config is safe to apply. This is deliberately strict —
@@ -82,27 +111,7 @@ export function validateConfig(raw: unknown): ConfigValidation {
   if (typeof input !== 'object' || input === null) {
     errors.push('Missing "input" object')
   } else {
-    if (typeof input.preInitiationDate !== 'string' || !YEAR_MONTH_RE.test(input.preInitiationDate)) {
-      errors.push('input.preInitiationDate must be "YYYY-MM"')
-    }
-    if (!isFiniteNumber(input.ageAtPreInitiation) || input.ageAtPreInitiation < 18 || input.ageAtPreInitiation > 110) {
-      errors.push('input.ageAtPreInitiation must be a number 18–110')
-    }
-    if (typeof input.initiationDate !== 'string' || !YEAR_MONTH_RE.test(input.initiationDate)) {
-      errors.push('input.initiationDate must be "YYYY-MM"')
-    }
-    if (!isFiniteNumber(input.planningAge) || input.planningAge < 40 || input.planningAge > 120) {
-      errors.push('input.planningAge must be a number 40–120')
-    }
-    if (!isFiniteNumber(input.btcBalance) || input.btcBalance < 0 || input.btcBalance > 21_000_000) {
-      errors.push('input.btcBalance must be a number 0–21,000,000')
-    }
-    if (!isFiniteNumber(input.retentionPct) || input.retentionPct < 0 || input.retentionPct > 100) {
-      errors.push('input.retentionPct must be a number 0–100')
-    }
-    if (!isFiniteNumber(input.planningDiscountPct) || input.planningDiscountPct < 0 || input.planningDiscountPct > 50) {
-      errors.push('input.planningDiscountPct must be a number 0–50')
-    }
+    errors.push(...validateDrawdownInput(input))
   }
 
   if (!isFiniteNumber(c.inflationPct) || c.inflationPct < 0 || c.inflationPct > 30) {

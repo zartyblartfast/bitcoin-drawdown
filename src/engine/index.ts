@@ -1,5 +1,11 @@
 // Barrel — import everything from here.
 export * from './types.js'
+export {
+  CURRENT_PLAN_BUNDLE_VERSION, createPlanBundle, validatePlanBundle,
+  type PlanBundle, type PlanMetadata, type ScenarioRevision, type ReviewEvent,
+  type ReviewEventKind, type RecommendationSnapshot, type BalanceReconciliation,
+  type PlanBundleValidation, type PlanBundleIds,
+} from './planBundle.js'
 export { computeCycleSignal, regimeFromBmri, regimeFromRiskBand, buildCycleSignalsFromHistory, getSignalForMonth } from './cycleSignal.js'
 export { computeMonthlyWithdrawal, computeArvaTarget, arvaMonthlyRate } from './strategy.js'
 export { runDrawdown, inferPhase, horizonMonths } from './simulator.js'

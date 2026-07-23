@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import {
-  validateConfig, loadConfig, saveConfig, clearConfig,
+  validateConfig, validateDrawdownInput, loadConfig, saveConfig, clearConfig,
   exportConfigJson, importConfigJson,
   DEFAULT_PERSISTED_CONFIG, CURRENT_CONFIG_VERSION, type PersistedConfig,
 } from '../config.js'
@@ -24,6 +24,13 @@ beforeEach(() => store.clear())
 describe('validateConfig', () => {
   it('accepts the default config', () => {
     expect(validateConfig(validConfig()).ok).toBe(true)
+  })
+
+  it('validates a drawdown input independently for reuse by other persisted records', () => {
+    expect(validateDrawdownInput(validConfig().input)).toEqual([])
+    expect(validateDrawdownInput({ ...validConfig().input, btcBalance: -1 })).toEqual([
+      'input.btcBalance must be a number 0–21,000,000',
+    ])
   })
 
   it('rejects non-objects', () => {
