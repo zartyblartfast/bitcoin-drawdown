@@ -45,7 +45,7 @@ function roundSats(btc: number): number {
  * the planning age by design: the annuity endgame rounds the final payments to zero
  * sats, and the deferred pool pays paused-month coin back on top of later ARVA
  * payments, pulling heavy-pause paths ~1-2y earlier than the neutral-signal 91.9.
- * Verified 2026-07-21 against the real engine in spikes/001-arva-throttle.)
+ * This behavior is covered by the engine test suite.
  *
  * @param btcPrice current BTC price in fiat — UNUSED by the coin PMT; retained in
  *                 the signature for API compatibility with callers and the

@@ -6,12 +6,15 @@ import { Card, Info, fmt$, btc } from '../ui'
 import { SERIES, AXIS_TICK, AXIS_STROKE, GRID_PROPS, TOOLTIP_STYLE } from '../tokens'
 
 /**
- * PlanView — the forward "what do I get?" tab. Leads with the monthly income
- * answer, then the shape in plain words, then ONE combined chart (income at
- * that month's projected price + BTC balance), then the pause note and the
- * tail-collapse warning. All numbers come from the stitched projection
- * (power-law trend + replayed historical cycle blocks); the smooth trend-only
- * path is drawn dashed as the no-cycles comparison, never as the headline.
+ * PlanView — the forward "what do I get?" tab. One strong vertical rhythm:
+ *   1. HERO — the headline answer (start income) + supporting shape sentence
+ *      and the two decision cards (income ends, stack lasts).
+ *   2. THE CHART — dominant visual, ~1.5x taller than supporting charts,
+ *      with the secondary facts (final-year income, BTC left) riding in a
+ *      side rail on wide screens so the eye reads the curve, not a card row.
+ *   3. CAVEATS — pause note behind an (i), tail-collapse warning if flagged.
+ * Deliberately NOT a uniform stack of equal-weight blocks — the hierarchy is
+ * the design.
  */
 export function PlanView({ plan, input }: { plan: ForwardPlanResult; input: DrawdownInput }) {
   const { stats, stitched, smooth } = plan
@@ -56,32 +59,38 @@ export function PlanView({ plan, input }: { plan: ForwardPlanResult; input: Draw
   const collapse = detectTailCollapse(rows.map(r => r.actualFiat), rows.length)
 
   const depletionAge = stitched.summary.depletionAgeFraction
+  const stackTone = depletionAge !== null && depletionAge < input.planningAge - 1 ? 'danger' as const : 'success' as const
 
   return (
-    <div className="space-y-6">
-      {/* ── Headline: what do I get monthly ── */}
-      <div>
-        <p className="text-display text-slate-100 tabular-nums">
-          About <span className="text-accent">{fmt$(start)}</span> a month to start.
-        </p>
-        <p className="text-body text-muted mt-1">
-          Over the plan your income {shape} — about {fmt$(end)} a month in the final year —
-          with {endPhrase}.
-        </p>
+    <div className="space-y-8">
+      {/* ── Hero: the answer, then the shape in plain words ── */}
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,20rem)] lg:items-end">
+        <div>
+          <p className="text-display text-slate-100 tabular-nums leading-tight">
+            About <span className="text-accent">{fmt$(start)}</span> a month to start.
+          </p>
+          <p className="text-body text-muted mt-2 max-w-prose">
+            Over the plan your income {shape} — about {fmt$(end)} a month in the final year —
+            with {endPhrase}.
+          </p>
+        </div>
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-1">
+          <Card label="Monthly income, final year" value={fmt$(end)} />
+          <Card label="Stack lasts until"
+            value={depletionAge !== null ? `age ${depletionAge.toFixed(1)}` : `age ${input.planningAge}+`}
+            tone={stackTone} />
+        </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <Card label="Monthly income, first year" value={fmt$(start)} />
-        <Card label="Monthly income, final year" value={fmt$(end)} />
-        <Card label={`BTC left at ${input.planningAge}`} value={finalBtc > 0.00000001 ? btc(finalBtc) : '—'}
-          title={input.retentionPct > 0 ? 'The retention floor: this much is never spent' : 'Designed to amortize to zero at the planning age'} />
-        <Card label="Stack lasts until"
-          value={depletionAge !== null ? `age ${depletionAge.toFixed(1)}` : `age ${input.planningAge}+`}
-          tone={depletionAge !== null && depletionAge < input.planningAge - 1 ? 'danger' : 'success'} />
+      {/* ── The chart: dominant. Side rail carries the two secondary facts. ── */}
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,13rem)]">
+        <PlanChart stitched={stitched} smooth={smooth} initiationDate={input.initiationDate} spotPrice={plan.spotPrice} anchorMonth={plan.anchorMonth} pauseNote={pauseNote} methodNotes={methodNotes} />
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-1 lg:content-start">
+          <Card label="Monthly income, first year" value={fmt$(start)} />
+          <Card label={`BTC left at ${input.planningAge}`} value={finalBtc > 0.00000001 ? btc(finalBtc) : '—'}
+            title={input.retentionPct > 0 ? 'The retention floor: this much is never spent' : 'Designed to amortize to zero at the planning age'} />
+        </div>
       </div>
-
-      {/* ── The one chart: income (left axis) + balance (right axis) ── */}
-      <PlanChart stitched={stitched} smooth={smooth} initiationDate={input.initiationDate} spotPrice={plan.spotPrice} anchorMonth={plan.anchorMonth} pauseNote={pauseNote} methodNotes={methodNotes} />
 
       {/* ── Tail collapse warning (conditional) ── */}
       {collapse && (
@@ -128,10 +137,13 @@ function PlanChart({ stitched, smooth, initiationDate, spotPrice, anchorMonth, p
     return String(Math.floor(total / 12))
   }
   return (
-    <div>
-      <h3 className="text-h2 text-slate-200">Your income and Bitcoin balance over the plan</h3>
-      <p className="text-small text-muted mb-2">Monthly income at that month's projected price (left, $) · balance (right, BTC)</p>
-      <div className="h-72 w-full">
+    <div className="min-w-0">
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 mb-2">
+        <h3 className="text-h2 text-slate-200">Your income and Bitcoin balance over the plan</h3>
+        <span className="text-small text-muted">income at that month's projected price (left, $) · balance (right, BTC)</span>
+      </div>
+      {/* Dominant chart: ~1.4x the supporting charts' height. */}
+      <div className="h-96 w-full">
         <ResponsiveContainer>
           <ComposedChart data={chartData} margin={{ top: 4, right: 12, bottom: 4, left: 8 }}>
             <CartesianGrid {...GRID_PROPS} />

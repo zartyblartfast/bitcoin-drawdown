@@ -23,7 +23,7 @@ export default {
         danger: '#c5302d',
       },
       fontSize: {
-        // Type scale — five named steps replace ad-hoc text-xs/sm/lg mixes.
+        // Type scale — five named steps replace ad-hoc text-xs/sm mixes.
         // display: the page-level headline number (plan income answer).
         // h1: page title. h2: section/chart titles. body: default copy.
         // small: secondary copy. micro: axis ticks, dense table cells.
@@ -35,10 +35,16 @@ export default {
         display: ['1.875rem', { lineHeight: '2.25rem', fontWeight: '700' }],
       },
       maxWidth: {
-        // The stable content column. Wide enough for the scenario grid and
-        // side-by-side cards, narrow enough that charts keep their shape on
-        // large monitors (no edge-to-edge stretch on a 27" display).
-        content: '72rem',
+        // Reading column for prose/status; the app uses width-shell (viewport-
+        // percentage) for the page so content scales WITH the screen instead
+        // of parking a fixed island in the middle of large monitors.
+        reading: '72rem',
+      },
+      width: {
+        // The page shell: 92% of the viewport, clamped so phones keep real
+        // gutters and very wide monitors stop before lines get unreadable.
+        // Small screens see ~full width; a 27" display gets ~2300px of app.
+        shell: 'clamp(20rem, 92vw, 90rem)',
       },
       fontFamily: {
         sans: ['Inter', 'system-ui', 'sans-serif'],

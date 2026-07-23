@@ -150,11 +150,12 @@ export default function App() {
 
   return (
     <div className="min-h-screen">
-      {/* Stable page skeleton: content lives in ONE centered fixed-max-width
-          column with real gutters. The column never stretches beyond 72rem, so
-          charts and grids keep their shape at any window width — resizing the
-          window changes the gutters, not the layout. */}
-      <div className="max-w-content mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
+      {/* Page shell: the column scales WITH the viewport (92vw, clamped)
+          instead of parking a fixed-width island on large monitors — small
+          screens get ~full width, wide screens get a proportionally wider
+          app. Content reflows inside the shell; nothing stretches
+          unboundedly because grids own their columns. */}
+      <div className="w-shell mx-auto px-4 sm:px-6 lg:px-10 py-6 sm:py-8">
         <header className="mb-6">
           <h1 className="text-h1 text-accent">Bitcoin Drawdown</h1>
           <p className="text-small text-muted mt-1">
