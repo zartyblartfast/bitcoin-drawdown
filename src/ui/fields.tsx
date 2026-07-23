@@ -7,11 +7,11 @@ import { useState, useEffect } from 'react'
  */
 
 const INPUT_CLASS =
-  'w-full bg-card-soft border border-border rounded px-2 py-1.5 text-body tabular-nums focus:outline-none focus:border-accent'
+  'w-full bg-card-soft border border-border rounded-lg px-3 py-2 text-body tabular-nums focus:outline-none focus:border-accent focus:ring-1 focus:ring-accent/30'
 
 export function NumField({ label, value, onChange }: { label: string; value: number; onChange: (v: number) => void }) {
   return (
-    <label className="flex flex-col gap-1 min-w-0">
+    <label className="flex flex-col gap-1.5 min-w-0">
       <span className="text-small text-muted">{label}</span>
       <input type="number" value={value} onChange={e => onChange(Number(e.target.value))}
         className={INPUT_CLASS} />
@@ -35,7 +35,7 @@ export function DecimalField({ label, value, onChange }: { label: string; value:
     setDraft(prev => (Number(prev) !== value ? String(value) : prev))
   }, [value])
   return (
-    <label className="flex flex-col gap-1 min-w-0">
+    <label className="flex flex-col gap-1.5 min-w-0">
       <span className="text-small text-muted">{label}</span>
       <input
         type="text"
@@ -58,7 +58,7 @@ export function DecimalField({ label, value, onChange }: { label: string; value:
 
 export function TextField({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
   return (
-    <label className="flex flex-col gap-1 min-w-0">
+    <label className="flex flex-col gap-1.5 min-w-0">
       <span className="text-small text-muted">{label}</span>
       <input type="text" value={value} onChange={e => onChange(e.target.value)}
         className={INPUT_CLASS} />

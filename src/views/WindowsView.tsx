@@ -36,7 +36,7 @@ export function WindowsView({ backtest, initiationDate, inflationPct }: {
   return (
     <div className="space-y-8">
       {/* (a) BTC amounts — pure strategy */}
-      <section>
+      <section className="rounded-xl border border-border bg-card p-5 sm:p-6">
         <FanChart
           title="Monthly income in Bitcoin"
           subtitle="How much BTC the strategy pays out each month, across historical windows."
@@ -63,7 +63,7 @@ export function WindowsView({ backtest, initiationDate, inflationPct }: {
       </section>
 
       {/* (b) $ at projected path price — growth assumption labelled */}
-      <section>
+      <section className="rounded-xl border border-border bg-card p-5 sm:p-6">
         <div className="flex items-center gap-2 mb-1">
           <h3 className="text-h2 text-slate-200">
             What that could be worth in dollars {inflationAdjusted ? `(real, ${inflationPct}% inflation-adjusted)` : '(nominal)'}

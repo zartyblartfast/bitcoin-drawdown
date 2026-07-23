@@ -10,7 +10,7 @@ export function Card({ label, value, tone, title }: {
   title?: string | undefined
 }) {
   return (
-    <div className="bg-card rounded-lg border border-border p-3" title={title}>
+    <div className="bg-card rounded-xl border border-border p-4" title={title}>
       <div className="text-small text-muted">{label}</div>
       <div className={`text-body font-semibold mt-1 tabular-nums ${tone === 'success' ? 'text-success' : tone === 'danger' ? 'text-danger' : 'text-slate-100'}`}>
         {value}

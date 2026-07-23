@@ -14,8 +14,8 @@ export function IncomeShapeSelector({ planningDiscountPct, onSelect }: {
 }) {
   const active = presetForDiscount(planningDiscountPct)
   return (
-    <div className="mt-4">
-      <div className="text-small text-muted mb-1.5">
+    <div className="mt-5 pt-4 border-t border-border">
+      <div className="text-body font-medium text-slate-200 mb-2">
         Income shape — how your monthly income is spread across retirement
       </div>
       <div className="flex flex-wrap items-center gap-2">
@@ -26,7 +26,7 @@ export function IncomeShapeSelector({ planningDiscountPct, onSelect }: {
               key={p.id}
               type="button"
               onClick={() => onSelect(p.planningDiscountPct)}
-              className={`px-3 py-1.5 text-small rounded border transition-colors ${
+              className={`px-3 py-2 text-small rounded-lg border transition-colors ${
                 selected
                   ? 'border-accent bg-accent/15 text-accent'
                   : 'border-border text-muted hover:text-slate-200 hover:border-accent'
@@ -44,7 +44,7 @@ export function IncomeShapeSelector({ planningDiscountPct, onSelect }: {
               more income now, but the tail can fall away if Bitcoin underdelivers late.</p>
           </Info>
         ) : (
-          <span className="px-3 py-1.5 text-small rounded border border-accent/50 text-accent-soft">
+          <span className="px-3 py-2 text-small rounded-lg border border-accent/50 text-accent-soft">
             Custom
           </span>
         )}
@@ -54,7 +54,7 @@ export function IncomeShapeSelector({ planningDiscountPct, onSelect }: {
             type="number"
             value={planningDiscountPct}
             onChange={e => onSelect(Number(e.target.value))}
-            className="w-16 bg-card-soft border border-border rounded px-2 py-1 text-body tabular-nums focus:outline-none focus:border-accent"
+            className="w-16 bg-card-soft border border-border rounded-lg px-2 py-1.5 text-body tabular-nums focus:outline-none focus:border-accent focus:ring-1 focus:ring-accent/30"
           />
           %
         </label>

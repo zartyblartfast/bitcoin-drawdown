@@ -155,8 +155,8 @@ export default function App() {
           screens get ~full width, wide screens get a proportionally wider
           app. Content reflows inside the shell; nothing stretches
           unboundedly because grids own their columns. */}
-      <div className="w-shell mx-auto px-4 sm:px-6 lg:px-10 py-6 sm:py-8">
-        <header className="mb-6">
+      <div className="w-shell mx-auto px-4 sm:px-6 lg:px-10 py-8 sm:py-10">
+        <header className="mb-8">
           <h1 className="text-h1 text-accent">Bitcoin Drawdown</h1>
           <p className="text-small text-muted mt-1">
             Model Bitcoin-backed retirement income using historical cycle data.
@@ -197,9 +197,15 @@ export default function App() {
           </div>
         )}
 
-        <section className="mb-6 bg-card rounded-lg border border-border p-4 relative overflow-visible">
-          <h2 className="text-h2 text-slate-200 mb-3">Scenario</h2>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-7">
+        <section className="mb-8 bg-card rounded-xl border border-border-strong p-5 sm:p-6 relative overflow-visible shadow-lg shadow-black/10">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 mb-4">
+            <div>
+              <h2 className="text-h2 text-slate-100">Scenario</h2>
+              <p className="text-small text-muted mt-1">Adjust an assumption and see every plan view update straight away.</p>
+            </div>
+            <span className="text-small text-accent-soft">Live controls</span>
+          </div>
+          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-7">
             <TextField label="Position as-of" value={input.preInitiationDate} onChange={v => set('preInitiationDate', v)} />
             <NumField label="Age then" value={input.ageAtPreInitiation} onChange={v => set('ageAtPreInitiation', v)} />
             <DecimalField label="BTC balance" value={input.btcBalance} onChange={v => set('btcBalance', v)} />
@@ -212,7 +218,7 @@ export default function App() {
             planningDiscountPct={input.planningDiscountPct}
             onSelect={v => set('planningDiscountPct', v)}
           />
-          <div className="mt-4 flex flex-wrap items-center gap-3">
+          <div className="mt-5 flex flex-wrap items-center gap-3">
             <Info caption="Scenario tools">
               <p>Your scenario auto-saves in this browser.</p>
               <p>Export copies it to a JSON file for your other device; Import loads such a file. Reset returns every field to the app defaults.</p>
@@ -263,11 +269,11 @@ export default function App() {
           )}
         </section>
 
-        <section className="mb-6">
-          <div className="flex gap-1 mb-4 border-b border-border">
+        <section className="mb-8">
+          <div className="flex gap-2 mb-6 border-b border-border" role="tablist" aria-label="Plan views">
             {(['plan', 'windows', 'backtest', 'review'] as const).map(t => (
-              <button key={t} onClick={() => setTab(t)}
-                className={`px-3 py-2 text-body capitalize border-b-2 transition-colors ${
+              <button key={t} onClick={() => setTab(t)} role="tab" aria-selected={tab === t}
+                className={`px-4 py-3 text-body font-medium capitalize border-b-2 transition-colors ${
                   tab === t ? 'border-accent text-accent' : 'border-transparent text-muted hover:text-slate-200'
                 }`}>
                 {t === 'plan' ? 'Your plan' : t === 'windows' ? 'Income ranges' : t}

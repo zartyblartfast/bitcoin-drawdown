@@ -62,9 +62,9 @@ export function PlanView({ plan, input }: { plan: ForwardPlanResult; input: Draw
   const stackTone = depletionAge !== null && depletionAge < input.planningAge - 1 ? 'danger' as const : 'success' as const
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-10">
       {/* ── Hero: the answer, then the shape in plain words ── */}
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,20rem)] lg:items-end">
+      <div className="grid gap-6 rounded-xl border border-border-strong bg-card p-6 sm:p-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,20rem)] lg:items-end shadow-lg shadow-black/10">
         <div>
           <p className="text-display text-slate-100 tabular-nums leading-tight">
             About <span className="text-accent">{fmt$(start)}</span> a month to start.
@@ -84,7 +84,9 @@ export function PlanView({ plan, input }: { plan: ForwardPlanResult; input: Draw
 
       {/* ── The chart: dominant. Side rail carries the two secondary facts. ── */}
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,13rem)]">
-        <PlanChart stitched={stitched} smooth={smooth} initiationDate={input.initiationDate} spotPrice={plan.spotPrice} anchorMonth={plan.anchorMonth} pauseNote={pauseNote} methodNotes={methodNotes} />
+        <div className="rounded-xl border border-border bg-card p-5 sm:p-6">
+          <PlanChart stitched={stitched} smooth={smooth} initiationDate={input.initiationDate} spotPrice={plan.spotPrice} anchorMonth={plan.anchorMonth} pauseNote={pauseNote} methodNotes={methodNotes} />
+        </div>
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-1 lg:content-start">
           <Card label="Monthly income, first year" value={fmt$(start)} />
           <Card label={`BTC left at ${input.planningAge}`} value={finalBtc > 0.00000001 ? btc(finalBtc) : '—'}

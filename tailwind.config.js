@@ -23,16 +23,17 @@ export default {
         danger: '#c5302d',
       },
       fontSize: {
-        // Type scale — five named steps replace ad-hoc text-xs/sm mixes.
+        // Type scale — readable finance UI: inputs/body never fall below 16px,
+        // supporting detail stays 14px, and the plan answer is unmistakable.
         // display: the page-level headline number (plan income answer).
         // h1: page title. h2: section/chart titles. body: default copy.
         // small: secondary copy. micro: axis ticks, dense table cells.
         micro: ['0.75rem', { lineHeight: '1rem' }],
-        small: ['0.8125rem', { lineHeight: '1.25rem' }],
-        body: ['0.9375rem', { lineHeight: '1.5rem' }],
-        h2: ['1.0625rem', { lineHeight: '1.5rem', fontWeight: '600' }],
-        h1: ['1.375rem', { lineHeight: '1.75rem', fontWeight: '700' }],
-        display: ['1.875rem', { lineHeight: '2.25rem', fontWeight: '700' }],
+        small: ['0.875rem', { lineHeight: '1.375rem' }],
+        body: ['1rem', { lineHeight: '1.5rem' }],
+        h2: ['1.25rem', { lineHeight: '1.75rem', fontWeight: '600' }],
+        h1: ['1.75rem', { lineHeight: '2.25rem', fontWeight: '700' }],
+        display: ['2.5rem', { lineHeight: '3rem', fontWeight: '700' }],
       },
       maxWidth: {
         // Reading column for prose/status; the app uses width-shell (viewport-

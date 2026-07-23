@@ -13,8 +13,12 @@ export function BacktestView({ result, planningAge, initiationDate }: { result: 
   const comparison = currentPriceComparison(result)
   const collapse = tailCollapseSummary(result)
   return (
-    <div className="space-y-6">
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+    <div className="space-y-8">
+      <div>
+        <h2 className="text-h2 text-slate-100">Historical checks</h2>
+        <p className="text-small text-muted mt-1">How this exact scenario behaved across comparable historical Bitcoin cycles.</p>
+      </div>
+      <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
         <Card label="Avg monthly @ current price" value={fmt$(comparison.avg)} />
         <Card label="Min monthly @ current price" value={fmt$(comparison.min)} />
         <Card label="Max monthly @ current price" value={fmt$(comparison.max)} />
@@ -46,10 +50,12 @@ export function BacktestView({ result, planningAge, initiationDate }: { result: 
       )}
 
       {result.windows.length > 0 && (
-        <WindowTrajectoriesChart windows={result.windows} historyMonths={result.historyMonths} initiationDate={initiationDate} />
+        <div className="rounded-xl border border-border bg-card p-5 sm:p-6">
+          <WindowTrajectoriesChart windows={result.windows} historyMonths={result.historyMonths} initiationDate={initiationDate} />
+        </div>
       )}
 
-      <div className="overflow-x-auto">
+      <div className="rounded-xl border border-border bg-card p-5 sm:p-6 overflow-x-auto">
         <table className="w-full text-small tabular-nums">
           <thead className="text-left text-muted border-b border-border">
             <tr>
