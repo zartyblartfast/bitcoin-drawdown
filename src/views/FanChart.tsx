@@ -55,12 +55,12 @@ export function FanChart({ title, subtitle, data, format, unit, initiationDate, 
       {subtitle && <p className="text-small text-muted mb-2">{subtitle}</p>}
       <div className="h-64 w-full">
         <ResponsiveContainer>
-          <ComposedChart data={chartData} margin={{ top: 4, right: 12, bottom: 4, left: 8 }}>
+          <ComposedChart data={chartData} margin={{ top: 8, right: 16, bottom: 8, left: 12 }}>
             <CartesianGrid {...GRID_PROPS} />
             <XAxis dataKey="month" tickFormatter={tickYear} tick={AXIS_TICK}
-              interval={23} stroke={AXIS_STROKE} />
+              interval={23} minTickGap={24} stroke={AXIS_STROKE} />
             <YAxis tickFormatter={v => yFormat(v as number)} tick={AXIS_TICK}
-              width={70} stroke={AXIS_STROKE} />
+              width={84} stroke={AXIS_STROKE} />
             <Tooltip
               content={<FanTooltip format={format} unit={unit} tickYear={tickYear} logScale={logScale} />}
             />

@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, type ReactNode } from 'react'
 
 /**
  * Scenario form fields. All three share one visual treatment: small muted
@@ -9,10 +9,16 @@ import { useState, useEffect } from 'react'
 const INPUT_CLASS =
   'w-full bg-card-soft border border-border rounded-lg px-3 py-2 text-body tabular-nums focus:outline-none focus:border-accent focus:ring-1 focus:ring-accent/30'
 
-export function NumField({ label, value, onChange }: { label: string; value: number; onChange: (v: number) => void }) {
+export function NumField({ label, labelAccessory, value, onChange }: {
+  label: string
+  /** Optional compact control aligned with the label, such as contextual help. */
+  labelAccessory?: ReactNode
+  value: number
+  onChange: (v: number) => void
+}) {
   return (
     <label className="flex flex-col gap-1.5 min-w-0">
-      <span className="text-small font-medium text-slate-100">{label}</span>
+      <span className="inline-flex items-center gap-1.5 text-small font-medium text-slate-100">{label}{labelAccessory}</span>
       <input type="number" value={value} onChange={e => onChange(Number(e.target.value))}
         className={INPUT_CLASS} />
     </label>

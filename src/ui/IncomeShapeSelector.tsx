@@ -49,7 +49,7 @@ export function IncomeShapeSelector({ planningDiscountPct, onSelect }: {
           </span>
         )}
         <label className="flex items-center gap-1.5 text-small text-muted ml-2">
-          Fine-tune
+          Fine-tune budgeting rate
           <input
             type="number"
             value={planningDiscountPct}
@@ -57,6 +57,10 @@ export function IncomeShapeSelector({ planningDiscountPct, onSelect }: {
             className="w-16 bg-card-soft border border-border rounded-lg px-2 py-1.5 text-body tabular-nums focus:outline-none focus:border-accent focus:ring-1 focus:ring-accent/30"
           />
           %
+          <Info caption="Fine-tune budgeting rate">
+            <p>This is not a Bitcoin price forecast. It is the cautious growth rate used to budget the coins you have not spent yet.</p>
+            <p>Lower means smaller withdrawals early and more room for income later. Higher means more income early, but more risk that later income tapers if Bitcoin grows less than this budgeting rate.</p>
+          </Info>
         </label>
       </div>
     </div>

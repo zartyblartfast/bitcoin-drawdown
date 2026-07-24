@@ -84,7 +84,7 @@ export function PlanView({ plan, input, horizon, stress, monitoringPhase }: { pl
         <p className="text-h2 text-slate-100">{plannedHorizonLabel(horizon, input.planningAge)}</p>
         <p className="text-body text-slate-100 mt-2">This is calendar arithmetic from your chosen start month to planning age — not a Bitcoin price forecast.</p>
         {monitoringPhase.kind === 'monitoring_before_drawdown' && <p className="text-body text-accent-soft mt-2">Monitoring now. No withdrawal is planned yet; your Review tab records BTC facts.</p>}
-        {stress && stress.sampleCount > 0 && <div className="mt-4 border-t border-accent/30 pt-4"><p className="text-body font-semibold text-slate-100">Historical first-year withdrawal stress test</p><p className="text-small text-slate-100 mt-1">{stressSummaryText(stress)} Lower / typical / higher historical monthly outcomes: {fmt$(stress.firstYearFiatMonthly.p25)} / {fmt$(stress.firstYearFiatMonthly.median)} / {fmt$(stress.firstYearFiatMonthly.p75)}. This replays many past start conditions; it does not forecast your future start price.</p></div>}
+        {stress && stress.sampleCount > 0 && <div className="mt-4 border-t border-accent/30 pt-4"><p className="text-body font-semibold text-slate-100">Historical first-year withdrawal stress test</p><div className="grid gap-3 sm:grid-cols-3 mt-3"><Card label="Lower historical start" value={fmt$(stress.firstYearFiatMonthly.p25)} /><Card label="Typical historical start" value={fmt$(stress.firstYearFiatMonthly.median)} emphasis /><Card label="Higher historical start" value={fmt$(stress.firstYearFiatMonthly.p75)} /></div><p className="text-small text-slate-100 mt-3">Monthly average across {stress.sampleCount} comparable historical starts. This is a stress comparison, not a forecast of your future start price.</p></div>}
       </div>
       {/* ── Projection context, not a verdict on the planned start date. ── */}
       <div className="rounded-xl border border-border-strong bg-card p-6 sm:p-8 shadow-lg shadow-black/10">
@@ -164,16 +164,16 @@ function PlanChart({ stitched, smooth, initiationDate, spotPrice, anchorMonth, p
         <span className="text-small text-muted">income at that month's projected price (left, $) · balance (right, BTC)</span>
       </div>
       {/* Dominant chart: ~1.4x the supporting charts' height. */}
-      <div className="h-96 w-full">
+      <div className="h-[28rem] w-full">
         <ResponsiveContainer>
-          <ComposedChart data={chartData} margin={{ top: 4, right: 12, bottom: 4, left: 8 }}>
+          <ComposedChart data={chartData} margin={{ top: 8, right: 16, bottom: 8, left: 12 }}>
             <CartesianGrid {...GRID_PROPS} />
             <XAxis dataKey="month" tickFormatter={tickYear} tick={AXIS_TICK}
-              interval={23} stroke={AXIS_STROKE} />
+              interval={23} minTickGap={24} stroke={AXIS_STROKE} />
             <YAxis yAxisId="income" tickFormatter={v => fmt$(v as number)} tick={AXIS_TICK}
-              width={70} stroke={AXIS_STROKE} />
+              width={84} stroke={AXIS_STROKE} />
             <YAxis yAxisId="balance" orientation="right" tickFormatter={v => (v as number).toFixed(2)}
-              tick={AXIS_TICK} width={50} stroke={AXIS_STROKE} />
+              tick={AXIS_TICK} width={64} stroke={AXIS_STROKE} />
             <Tooltip
               contentStyle={TOOLTIP_STYLE}
               labelFormatter={m => `Month ${m} (${tickYear(m as number)})`}

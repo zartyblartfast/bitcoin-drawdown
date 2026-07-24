@@ -17,15 +17,15 @@ export const surface = {
 
 export const chartBorder = {
   default: '#334155', // chart grids, tooltip outlines
-  axis: '#475569',    // axis lines
+  axis: '#64748b',    // axis lines — deliberately visible on the dark canvas
 } as const
 
 export const chartText = {
-  tick: '#94a3b8',
+  tick: '#e2e8f0',
 } as const
 
 /** Shared recharts presentational props for X/Y axes. */
-export const AXIS_TICK = { fontSize: 11, fill: chartText.tick } as const
+export const AXIS_TICK = { fontSize: 13, fontWeight: 600, fill: chartText.tick } as const
 export const AXIS_STROKE = chartBorder.axis
 export const GRID_PROPS = {
   stroke: chartBorder.default,

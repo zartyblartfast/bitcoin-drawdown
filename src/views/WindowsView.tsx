@@ -66,7 +66,7 @@ export function WindowsView({ backtest, initiationDate, inflationPct }: {
       <section className="rounded-xl border border-border bg-card p-5 sm:p-6">
         <div className="flex items-center gap-2 mb-1">
           <h3 className="text-h2 text-slate-200">
-            What that could be worth in dollars {inflationAdjusted ? `(real, ${inflationPct}% inflation-adjusted)` : '(nominal)'}
+            What that could be worth in dollars {inflationAdjusted ? `(today’s buying power, using ${inflationPct}% inflation)` : '(future dollars)'}
           </h3>
           <Info caption="A growth assumption, not a forecast">
             <p>
@@ -74,11 +74,12 @@ export function WindowsView({ backtest, initiationDate, inflationPct }: {
               keeps growing along the fitted power-law corridor. That is a growth assumption, not a forecast;
               the BTC chart above is the assumption-free view. Log scale.
             </p>
+            <p>When “today’s buying power” is on, future dollars are reduced by the assumed inflation rate. For example, $1,000 received ten years from now is shown as what it could buy in today’s dollars. This changes the display only, never the withdrawal calculation.</p>
           </Info>
           <label className="flex items-center gap-1 text-small text-muted cursor-pointer select-none">
             <input type="checkbox" checked={inflationAdjusted} onChange={e => setInflationAdjusted(e.target.checked)}
               className="accent-amber-500" />
-            Inflation adjusted
+            Show in today’s buying power
           </label>
         </div>
         <FanChart

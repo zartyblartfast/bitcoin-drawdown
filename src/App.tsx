@@ -205,7 +205,7 @@ export default function App() {
           )}
           {bmriData && (
             <span className="text-muted inline-flex items-center gap-1.5">
-              BMRI {Math.round(bmriData.latest.liteIndex)} · {backtest?.currentRegime?.replace('_', ' ') ?? 'unknown'}
+              BMRI state: {backtest?.currentRegime?.replace('_', ' ') ?? 'unknown'} ({Math.round(bmriData.latest.liteIndex)}/100)
               <Info caption="Bitcoin Mean Reversion Index (BMRI)">
                 <p>
                   A 0–100 measure of where Bitcoin sits versus its own history: low numbers mean historically cheap
@@ -213,6 +213,7 @@ export default function App() {
                   your withdrawal — pausing or shrinking it when Bitcoin is weak, paying deferred amounts back when
                   it recovers.
                 </p>
+                <p>“State” is the strategy’s plain-language reading of today’s BMRI, not a buy or sell instruction.</p>
               </Info>
             </span>
           )}
@@ -284,7 +285,12 @@ export default function App() {
             <DecimalField label="BTC balance" value={input.btcBalance} onChange={v => set('btcBalance', v)} />
             <TextField label="Drawdown starts" value={input.initiationDate} onChange={v => set('initiationDate', v)} />
             <NumField label="Planning age" value={input.planningAge} onChange={v => set('planningAge', v)} />
-            <NumField label="Keep aside %" value={input.retentionPct} onChange={v => set('retentionPct', v)} />
+            <NumField
+              label="Keep aside %"
+              labelAccessory={<Info caption="Keep aside %"><p>The percentage of your starting Bitcoin that the plan will not schedule for spending. It is a BTC retention floor, not a cash reserve: with 10% on a 1 BTC plan, the model keeps 0.10 BTC aside.</p></Info>}
+              value={input.retentionPct}
+              onChange={v => set('retentionPct', v)}
+            />
             <DecimalField label="Inflation %" value={inflationPct} onChange={setInflationPct} />
           </div>
           <IncomeShapeSelector
