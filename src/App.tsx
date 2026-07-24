@@ -1,24 +1,40 @@
 import { useState, useEffect, useRef } from 'react'
 import {
-  runBacktest, runStartDateStress, getMonitoringPhase, plannedDrawdownHorizon, inferPhase,
-  deriveTimeline,
+  runBacktest, runPolicyComparisonForBacktestWindow, runBmriSensitivityForBacktestWindow, runIncomePriorityComparison, runStartDateStress, getMonitoringPhase, plannedDrawdownHorizon, inferPhase,
+  deriveTimeline, computeCycleSignal, regimeFromBmri,
   openProfileSession, saveProfile, createProfile, setActiveProfile, loadProfileLibrary, loadProfile, duplicateProfile, deleteProfile, importProfileIntoLibrary, exportPlanBundleJson, importPlanBundleJson,
-  createPlanBundle, PLAN_BUNDLE_EXPORT_FILENAME, DEFAULT_PERSISTED_CONFIG,
-  DEFAULT_CYCLE_CONFIG, type DrawdownInput, type BacktestResult, type PhaseInfo, type StartDateStressSummary,
+  createPlanBundle, appendScenarioRevision, PLAN_BUNDLE_EXPORT_FILENAME, DEFAULT_PERSISTED_CONFIG,
+  DEFAULT_CYCLE_CONFIG, type DrawdownInput, type BacktestResult, type PhaseInfo, type StartDateStressSummary, type PolicyComparisonResult, type BmriSensitivityResult, type IncomePriorityComparisonResult,
   type PlanBundle,
-  runForwardPlan, type ForwardPlanResult,
+  runForwardPlan, runSecularStress, type ForwardPlanResult, type SecularStressResult,
 } from './engine'
 import { getMeanReversionIndex, getPrice } from './services/bitcoin-card'
 import type { MeanReversionIndex } from './services/bitcoin-card/types.js'
-import { NumField, DecimalField, TextField, IncomeShapeSelector, Info, ProfileManager, fmt$ } from './ui'
+import { NumField, DecimalField, TextField, IncomeShapeSelector, WithdrawalPolicySelector, Info, ProfileManager, fmt$ } from './ui'
 import { MonitoringStatus } from './ui/MonitoringStatus'
 import { PlanView } from './views/PlanView'
+import { SecularStressView } from './views/SecularStressView'
+import { IncomePriorityComparison } from './views/IncomePriorityComparison'
 import { BacktestView } from './views/BacktestView'
+import { BmriComparison } from './views/BmriComparison'
+import { BmriSensitivityView } from './views/BmriSensitivityView'
 import { WindowsView } from './views/WindowsView'
 import { ReviewView } from './views/ReviewView'
+import { HowItWorksView } from './views/HowItWorksView'
 
 const DEFAULT_INPUT: DrawdownInput = DEFAULT_PERSISTED_CONFIG.input
 const DEFAULT_INFLATION_PCT = DEFAULT_PERSISTED_CONFIG.inflationPct
+const TABS = ['plan', 'windows', 'backtest', 'review', 'how-it-works'] as const
+type TabId = typeof TABS[number]
+
+export function tabFromKey(current: TabId, key: string): TabId | null {
+  const index = TABS.indexOf(current)
+  if (key === 'Home') return TABS[0]
+  if (key === 'End') return TABS.at(-1)!
+  if (key === 'ArrowRight') return TABS[(index + 1) % TABS.length]!
+  if (key === 'ArrowLeft') return TABS[(index - 1 + TABS.length) % TABS.length]!
+  return null
+}
 
 export default function App() {
   // Open the active complete browser-local profile once at startup; a new browser
@@ -30,6 +46,7 @@ export default function App() {
   const activeRevision = planBundle.revisions[planBundle.revisions.length - 1]!
   const input = activeRevision.input
   const inflationPct = activeRevision.inflationPct
+  const policy = activeRevision.policy
   const [configMessage, setConfigMessage] = useState<string | null>(null)
   const [resetOpen, setResetOpen] = useState(false)
   const importFileRef = useRef<HTMLInputElement>(null)
@@ -38,10 +55,14 @@ export default function App() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [backtest, setBacktest] = useState<BacktestResult | null>(null)
+  const [bmriComparisons, setBmriComparisons] = useState<PolicyComparisonResult[]>([])
+  const [bmriSensitivity, setBmriSensitivity] = useState<BmriSensitivityResult[]>([])
   const [startDateStress, setStartDateStress] = useState<StartDateStressSummary | null>(null)
   const [forwardPlan, setForwardPlan] = useState<ForwardPlanResult | null>(null)
+  const [secularStress, setSecularStress] = useState<SecularStressResult | null>(null)
+  const [incomePriorityComparison, setIncomePriorityComparison] = useState<IncomePriorityComparisonResult | null>(null)
   const [phase, setPhase] = useState<PhaseInfo>(() => inferPhase(input))
-  const [tab, setTab] = useState<'plan' | 'windows' | 'backtest' | 'review'>('plan')
+  const [tab, setTab] = useState<TabId>('plan')
 
   // Settings and every Review fact persist together in the active complete profile.
   useEffect(() => {
@@ -62,8 +83,16 @@ export default function App() {
       setBmriData(bmri)
       setSpotPrice(priceData.price)
     }).catch(e => {
+      // Never leave outputs from an earlier successful fetch visible after a live-data failure.
       setBmriData(null)
       setSpotPrice(null)
+      setBacktest(null)
+      setBmriComparisons([])
+      setBmriSensitivity([])
+      setStartDateStress(null)
+      setForwardPlan(null)
+      setSecularStress(null)
+      setIncomePriorityComparison(null)
       setError(e instanceof Error ? e.message : 'Fetch failed')
     }).finally(() => setLoading(false))
   }
@@ -71,19 +100,49 @@ export default function App() {
   useEffect(fetchData, [])
 
   useEffect(() => {
-    if (!bmriData) return
+    if (!bmriData || !spotPrice) return
     setPhase(inferPhase(input))
-    const result = runBacktest(input, bmriData, DEFAULT_CYCLE_CONFIG, 8)
+    const result = runBacktest(input, bmriData, DEFAULT_CYCLE_CONFIG, 8, policy)
     setBacktest(result)
-    setStartDateStress(runStartDateStress(input, bmriData, DEFAULT_CYCLE_CONFIG))
+    setBmriComparisons(result.windows.flatMap(window => {
+      try { return [runPolicyComparisonForBacktestWindow(input, window, spotPrice)] }
+      catch { return [] }
+    }))
+    setBmriSensitivity(result.windows.flatMap(window => {
+      try { return [runBmriSensitivityForBacktestWindow(input, window, spotPrice, DEFAULT_CYCLE_CONFIG)] }
+      catch { return [] }
+    }))
+    setStartDateStress(runStartDateStress(input, bmriData, DEFAULT_CYCLE_CONFIG, policy))
     // Forward plan: same live data, one deterministic seed. Pure + cheap
     // (a few hundred months per stitched run, 9 runs incl. the pause sweep).
     try {
-      setForwardPlan(runForwardPlan(input, bmriData, 42, DEFAULT_CYCLE_CONFIG, 12, { bundle: planBundle, asOfMonth: `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}` }))
+      const asOfMonth = `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}`
+      const currentBmri = bmriData.latest.liteIndex
+      const currentSignal = computeCycleSignal(currentBmri, 'neutral', DEFAULT_CYCLE_CONFIG)
+      currentSignal.regime = regimeFromBmri(currentBmri)
+      const reviewContext = {
+        bundle: planBundle,
+        asOfMonth,
+        currentMarket: { price: spotPrice, bmriIndex: currentBmri, cycleSignal: currentSignal },
+      }
+      setForwardPlan(runForwardPlan(input, bmriData, 42, DEFAULT_CYCLE_CONFIG, 12, reviewContext, { policy }))
+      setSecularStress(runSecularStress(input, bmriData, 42, DEFAULT_CYCLE_CONFIG, 12, reviewContext, policy))
+      setIncomePriorityComparison(runIncomePriorityComparison(input, {
+        backtest: result,
+        bmriData,
+        currentPrice: spotPrice,
+        seed: 42,
+        config: DEFAULT_CYCLE_CONFIG,
+        blockMonths: 12,
+        reviewContext,
+        policy,
+      }))
     } catch {
       setForwardPlan(null)
+      setSecularStress(null)
+      setIncomePriorityComparison(null)
     }
-  }, [input, bmriData, planBundle])
+  }, [input, bmriData, spotPrice, planBundle])
 
   // Two-stage timeline + pre-initiation projection (forward-looking, anchored to
   // live spot). Derived, not simulated: the stack's coin amount is unchanged by
@@ -98,19 +157,13 @@ export default function App() {
     : { ...prev, metadata: { ...prev.metadata, monitoring: { startedAt: new Date().toISOString(), note: null } } })
 
   const set = <K extends keyof DrawdownInput>(key: K, value: DrawdownInput[K]) =>
-    setPlanBundle(prev => ({
-      ...prev,
-      revisions: prev.revisions.map((revision, index) => index === prev.revisions.length - 1
-        ? { ...revision, input: { ...revision.input, [key]: value } }
-        : revision),
-    }))
+    setPlanBundle(prev => appendScenarioRevision(prev, { input: { [key]: value } }, new Date().toISOString()))
 
-  const setInflationPct = (value: number) => setPlanBundle(prev => ({
-    ...prev,
-    revisions: prev.revisions.map((revision, index) => index === prev.revisions.length - 1
-      ? { ...revision, inflationPct: value }
-      : revision),
-  }))
+  const setInflationPct = (value: number) => setPlanBundle(prev =>
+    appendScenarioRevision(prev, { inflationPct: value }, new Date().toISOString()))
+
+  const setPolicy = (value: typeof policy) => setPlanBundle(prev =>
+    appendScenarioRevision(prev, { policy: value }, new Date().toISOString()))
 
   // Download the complete plan, including review records, for cross-device use.
   const handleExport = () => {
@@ -297,6 +350,13 @@ export default function App() {
             planningDiscountPct={input.planningDiscountPct}
             onSelect={v => set('planningDiscountPct', v)}
           />
+          <WithdrawalPolicySelector
+            policy={policy}
+            onSelect={setPolicy}
+            evidence={bmriComparisons.length > 0
+              ? <BmriComparison comparisons={bmriComparisons} />
+              : <p className="text-small text-muted">Comparison evidence is available after live market history loads.</p>}
+          />
           <input
             ref={importFileRef}
             type="file"
@@ -317,25 +377,42 @@ export default function App() {
         </section>
 
         <section className="mb-8">
-          <div className="flex gap-2 mb-6 border-b border-border" role="tablist" aria-label="Plan views">
-            {(['plan', 'windows', 'backtest', 'review'] as const).map(t => (
-              <button key={t} onClick={() => setTab(t)} role="tab" aria-selected={tab === t}
-                className={`px-4 py-3 text-body font-medium capitalize border-b-2 transition-colors ${
+          <div className="flex gap-2 mb-6 overflow-x-auto overscroll-x-contain border-b border-border" role="tablist" aria-label="Plan views">
+            {TABS.map(t => (
+              <button key={t} id={`tab-${t}`} aria-controls={`panel-${t}`} onClick={() => setTab(t)} onKeyDown={event => {
+                const next = tabFromKey(t, event.key)
+                if (!next) return
+                event.preventDefault()
+                setTab(next)
+                requestAnimationFrame(() => document.getElementById(`tab-${next}`)?.focus())
+              }} role="tab" aria-selected={tab === t} tabIndex={tab === t ? 0 : -1}
+                className={`shrink-0 whitespace-nowrap px-4 py-3 text-body font-medium capitalize border-b-2 transition-colors ${
                   tab === t ? 'border-accent text-accent' : 'border-transparent text-muted hover:text-slate-200'
                 }`}>
-                {t === 'plan' ? 'Your plan' : t === 'windows' ? 'Income ranges' : t}
+                {t === 'plan' ? 'Your plan' : t === 'windows' ? 'Income ranges' : t === 'how-it-works' ? 'How it works' : t}
               </button>
             ))}
           </div>
 
-          {tab === 'plan' && forwardPlan && <PlanView plan={forwardPlan} input={input} horizon={horizon} stress={startDateStress} monitoringPhase={monitoringPhase} />}
-          {tab === 'backtest' && backtest && <BacktestView result={backtest} planningAge={input.planningAge} initiationDate={input.initiationDate} />}
-          {tab === 'windows' && backtest && backtest.windows.length > 0 && (
-            <WindowsView backtest={backtest} planningAge={input.planningAge} initiationDate={input.initiationDate} inflationPct={inflationPct} />
-          )}
-          {tab === 'review' && (
-            <ReviewView bundle={planBundle} phase={monitoringPhase} dataStatus={bmriData && forwardPlan ? 'ready' : 'unavailable'} onChange={setPlanBundle} currentRow={forwardPlan?.stitched.rows.find(row => `${row.year}-${String(row.month).padStart(2, '0')}` === currentMonth) ?? null} />
-          )}
+          <div id={`panel-${tab}`} role="tabpanel" aria-labelledby={`tab-${tab}`}>
+            {tab === 'plan' && forwardPlan && <>
+              <PlanView plan={forwardPlan} input={input} horizon={horizon} stress={startDateStress} monitoringPhase={monitoringPhase} />
+              {incomePriorityComparison && <div className="mt-10"><IncomePriorityComparison comparison={incomePriorityComparison} planningAge={input.planningAge} /></div>}
+              {secularStress && <div className="mt-10"><SecularStressView stress={secularStress} planningAge={input.planningAge} /></div>}
+            </>}
+            {tab === 'backtest' && backtest && <>
+              {bmriComparisons.length > 0 && <BmriComparison comparisons={bmriComparisons} />}
+              {bmriSensitivity.length > 0 && <BmriSensitivityView results={bmriSensitivity} />}
+              <BacktestView result={backtest} planningAge={input.planningAge} initiationDate={input.initiationDate} />
+            </>}
+            {tab === 'windows' && backtest && backtest.windows.length > 0 && (
+              <WindowsView backtest={backtest} planningAge={input.planningAge} initiationDate={input.initiationDate} inflationPct={inflationPct} />
+            )}
+            {tab === 'review' && (
+              <ReviewView bundle={planBundle} phase={monitoringPhase} dataStatus={bmriData && forwardPlan ? 'ready' : 'unavailable'} onChange={setPlanBundle} currentRow={forwardPlan?.stitched.rows.find(row => `${row.year}-${String(row.month).padStart(2, '0')}` === currentMonth) ?? null} />
+            )}
+            {tab === 'how-it-works' && <HowItWorksView />}
+          </div>
         </section>
 
         <footer className="mt-8 text-small text-muted border-t border-border pt-4">

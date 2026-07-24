@@ -28,4 +28,30 @@ describe('ReviewView monitoring states', () => {
     expect(html).toContain('Live recommendation unavailable')
     expect(html).not.toContain('Waiting for live plan')
   })
+
+  it('renders frozen recommendation snapshots and balance reconciliations', () => {
+    const history = bundle()
+    history.recommendations = [{
+      month: '2026-07', capturedAt: '2026-07-02T00:00:00.000Z', revisionId: 'revision',
+      policy: 'bmri_timed_arva',
+      recommendedBtc: 0.01234567, recommendedFiatAtSpot: 1_111, spotPrice: 90_000,
+      bmriIndex: 72, cycleMultiplier: 1.3, cycleRegime: 'warm', reason: 'Monthly recommendation captured at review.',
+    }]
+    history.reconciliations = [{
+      id: 'reconciliation-1', date: '2026-07-31', observedBtcBalance: 0.98,
+      replayedBtcBalance: 0.99, adjustmentBtc: -0.01, note: null,
+      createdAt: '2026-07-31T00:00:00.000Z',
+    }]
+    const html = renderToStaticMarkup(createElement(ReviewView, {
+      bundle: history,
+      phase: { kind: 'drawdown', monthsSincePlannedStart: 0 },
+      currentRow: null,
+      dataStatus: 'unavailable',
+      onChange: () => {},
+    }))
+
+    for (const text of ['Recommendation snapshots', 'BMRI-timed ARVA', 'revision', '0.01234567', '$1,111', 'Balance reconciliations', '-0.01000000']) {
+      expect(html).toContain(text)
+    }
+  })
 })

@@ -1,9 +1,11 @@
 import type { CycleRegime, DrawdownInput } from './types.js'
 import { validateDrawdownInput } from './config.js'
 
-export const CURRENT_PLAN_BUNDLE_VERSION = 2
+export const CURRENT_PLAN_BUNDLE_VERSION = 3
+const LEGACY_PLAN_BUNDLE_VERSION = 2
 
 export type ReviewEventKind = 'withdrawal' | 'no_withdrawal' | 'btc_added'
+export type WithdrawalPolicy = 'steady_arva' | 'bmri_timed_arva'
 
 export interface MonitoringState {
   startedAt: string
@@ -24,6 +26,7 @@ export interface ScenarioRevision {
   createdAt: string
   input: DrawdownInput
   inflationPct: number
+  policy: WithdrawalPolicy
   note: string | null
 }
 
@@ -42,6 +45,7 @@ export interface RecommendationSnapshot {
   month: string
   capturedAt: string
   revisionId: string
+  policy: WithdrawalPolicy
   recommendedBtc: number
   recommendedFiatAtSpot: number
   spotPrice: number
@@ -75,15 +79,28 @@ export interface PlanBundleValidation {
   errors: string[]
 }
 
+export interface PlanBundleMigration {
+  bundle: PlanBundle | null
+  errors: string[]
+}
+
 export interface PlanBundleIds {
   id?: string
   name?: string
   revisionId?: string
 }
 
+export interface ScenarioRevisionChanges {
+  input?: Partial<DrawdownInput>
+  inflationPct?: number
+  policy?: WithdrawalPolicy
+  note?: string | null
+}
+
 const YEAR_MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/
 const ISO_DATE_RE = /^\d{4}-(0[1-9]|1[0-2])-([0-2]\d|3[01])$/
 const REVIEW_EVENT_KINDS: readonly ReviewEventKind[] = ['withdrawal', 'no_withdrawal', 'btc_added']
+const WITHDRAWAL_POLICIES: readonly WithdrawalPolicy[] = ['steady_arva', 'bmri_timed_arva']
 const CYCLE_REGIMES: readonly CycleRegime[] = ['peak', 'overbought', 'warm', 'neutral', 'value', 'deep_value', 'bear_bottom']
 
 function defaultId(): string {
@@ -138,12 +155,67 @@ export function createPlanBundle(
       createdAt,
       input: { ...input },
       inflationPct,
+      policy: 'bmri_timed_arva',
       note: null,
     }],
     events: [],
     recommendations: [],
     reconciliations: [],
   }
+}
+
+/** Append a dated scenario revision while preserving every configuration referenced by history. */
+export function appendScenarioRevision(
+  bundle: PlanBundle,
+  changes: ScenarioRevisionChanges,
+  createdAt: string,
+  revisionId = defaultId(),
+): PlanBundle {
+  const current = bundle.revisions[bundle.revisions.length - 1]
+  if (!current) throw new Error('Cannot revise a plan without an existing scenario revision.')
+  const createdMonth = createdAt.slice(0, 7)
+  const input = { ...current.input, ...changes.input }
+  const inflationPct = changes.inflationPct ?? current.inflationPct
+  // Controlled fields emit temporary blanks/partial values while a user edits.
+  // Never let those drafts become immutable revisions that poison persistence.
+  if (validateDrawdownInput(input).length > 0 || !isFiniteNumber(inflationPct) || inflationPct < 0 || inflationPct > 30) return bundle
+  const revision: ScenarioRevision = {
+    id: revisionId,
+    effectiveMonth: createdMonth < current.effectiveMonth ? current.effectiveMonth : createdMonth,
+    createdAt,
+    input,
+    inflationPct,
+    policy: changes.policy ?? current.policy,
+    note: changes.note === undefined ? current.note : changes.note,
+  }
+  return { ...bundle, revisions: [...bundle.revisions, revision] }
+}
+
+/** Upgrade supported legacy data in memory, then validate the complete result. */
+export function migratePlanBundle(raw: unknown): PlanBundleMigration {
+  let candidate = raw
+  if (typeof raw === 'object' && raw !== null && (raw as Record<string, unknown>).version === LEGACY_PLAN_BUNDLE_VERSION) {
+    const legacy = raw as Record<string, unknown>
+    candidate = {
+      ...legacy,
+      version: CURRENT_PLAN_BUNDLE_VERSION,
+      revisions: Array.isArray(legacy.revisions)
+        ? legacy.revisions.map((revision) => typeof revision === 'object' && revision !== null
+          ? { ...revision, policy: (revision as Record<string, unknown>).policy ?? 'bmri_timed_arva' }
+          : revision)
+        : legacy.revisions,
+      recommendations: Array.isArray(legacy.recommendations)
+        ? legacy.recommendations.map((recommendation) => typeof recommendation === 'object' && recommendation !== null
+          ? { ...recommendation, policy: (recommendation as Record<string, unknown>).policy ?? 'bmri_timed_arva' }
+          : recommendation)
+        : legacy.recommendations,
+    }
+  }
+
+  const validation = validatePlanBundle(candidate)
+  return validation.ok
+    ? { bundle: candidate as PlanBundle, errors: [] }
+    : { bundle: null, errors: validation.errors }
 }
 
 /** Strict structural/range validation for the complete portable plan bundle. */
@@ -226,6 +298,9 @@ function validateRevisions(raw: unknown, errors: string[]): Set<string> {
     if (!isFiniteNumber(revision.inflationPct) || revision.inflationPct < 0 || revision.inflationPct > 30) {
       errors.push(`${label}.inflationPct must be a number 0–30`)
     }
+    if (!WITHDRAWAL_POLICIES.includes(revision.policy as WithdrawalPolicy)) {
+      errors.push(`${label}.policy is not recognised`)
+    }
     if (!isNullableString(revision.note)) errors.push(`${label}.note must be a string or null`)
   })
   return ids
@@ -286,6 +361,9 @@ function validateRecommendations(raw: unknown, revisionIds: Set<string>, errors:
     if (!isIsoTimestamp(recommendation.capturedAt)) errors.push(`${label}.capturedAt must be an ISO timestamp`)
     if (!isNonBlankString(recommendation.revisionId) || !revisionIds.has(recommendation.revisionId)) {
       errors.push(`${label}.revisionId references an unknown revision`)
+    }
+    if (!WITHDRAWAL_POLICIES.includes(recommendation.policy as WithdrawalPolicy)) {
+      errors.push(`${label}.policy is not recognised`)
     }
     addPositiveFiniteError(errors, `${label}.recommendedBtc`, recommendation.recommendedBtc)
     addPositiveFiniteError(errors, `${label}.recommendedFiatAtSpot`, recommendation.recommendedFiatAtSpot)

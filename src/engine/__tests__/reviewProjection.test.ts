@@ -49,12 +49,15 @@ describe('runDrawdown with a review projection context', () => {
     }]
     context.bundle.recommendations = [{
       month: '2028-07', capturedAt: createdAt, revisionId: 'revision-1',
+      policy: 'bmri_timed_arva',
       recommendedBtc: 0.08, recommendedFiatAtSpot: 4_800, spotPrice: 60_000,
       bmriIndex: 50, cycleMultiplier: 1, cycleRegime: 'neutral', reason: 'Recorded at review time.',
     }]
 
     const reviewed = runDrawdown(input, prices, neutral, context)
 
+    expect(reviewed.rows[0]!.recommendedBtc).toBe(0.08)
+    expect(reviewed.rows[0]!.recommendedFiat).toBe(4_800)
     expect(reviewed.rows[0]!.actualBtc).toBe(0)
     expect(reviewed.rows[0]!.reviewed).toBe(true)
     expect(reviewed.rows[0]!.review).toMatchObject({
@@ -80,6 +83,51 @@ describe('runDrawdown with a review projection context', () => {
 
     expect(reviewed.rows[0]!.review).toMatchObject({ actualAddedBtc: 0.2, reconciliationBtc: -0.1 })
     expect(reviewed.rows[1]!.recommendedBtc).toBeGreaterThan(baseline.rows[1]!.recommendedBtc)
+  })
+
+  it('applies recorded accumulation facts to the opening drawdown balance', () => {
+    const deferredInput: DrawdownInput = {
+      ...input,
+      preInitiationDate: '2028-05',
+      initiationDate: '2028-07',
+    }
+    const bundle = createPlanBundle(deferredInput, 3, createdAt, { id: 'plan-1', revisionId: 'revision-1' })
+    bundle.events = [
+      {
+        id: 'already-in-position-balance', date: '2028-05-20', kind: 'btc_added', btcAmount: 0.4,
+        fiatReceived: null, note: null, createdAt, updatedAt: createdAt,
+      },
+      {
+        id: 'add-before-start', date: '2028-06-10', kind: 'btc_added', btcAmount: 0.2,
+        fiatReceived: null, note: null, createdAt, updatedAt: createdAt,
+      },
+    ]
+    bundle.reconciliations = [{
+      id: 'reconcile-before-start', date: '2028-06-30', observedBtcBalance: 1.15,
+      replayedBtcBalance: 1.2, adjustmentBtc: -0.05, note: null, createdAt,
+    }]
+
+    const result = runDrawdown(deferredInput, prices, neutral, { bundle, asOfMonth: '2028-07' })
+
+    expect(result.rows[0]!.startBtc).toBe(1.15)
+    expect(result.rows[0]!.recommendedBtc).toBeGreaterThan(1 / 12)
+  })
+
+  it('uses current market price and BMRI signal for the current review month', () => {
+    const context = reviewContext()
+    context.currentMarket = {
+      price: 90_000,
+      bmriIndex: 80,
+      cycleSignal: { regime: 'overbought', multiplier: 1.5, source: 'current BMRI' },
+    }
+
+    const reviewed = runDrawdown(input, prices, neutral, context)
+    const current = reviewed.rows[1]!
+
+    expect(current.btcPrice).toBe(90_000)
+    expect(current.bmriIndex).toBe(80)
+    expect(current.cycleMultiplier).toBe(1.5)
+    expect(current.recommendedFiat).toBeCloseTo(current.recommendedBtc * 90_000, 8)
   })
 
   it('keeps a future row projected and unreviewed', () => {

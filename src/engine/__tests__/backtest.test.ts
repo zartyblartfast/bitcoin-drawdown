@@ -103,7 +103,50 @@ describe('runBacktest history alignment', () => {
     expect(result.windows[0]!.startLabel).toBe('2024-01-31')
     expect(result.windows[0]!.result.rows.slice(0, 3).map(row => row.btcPrice)).toEqual([330, 660, 990])
     expect(result.windows[0]!.result.rows.slice(0, 3).map(row => row.cycleMultiplier)).toEqual([1, 0, 2])
+    expect(result.windows[0]!.policyPath?.monthlyPrices.slice(0, 3)).toEqual([330, 660, 990])
+    expect(result.windows[0]!.policyPath?.signals.slice(0, 3).map(signal => signal.multiplier)).toEqual([1, 0, 2])
     expect(result.warnings[0]).toContain('Historical data covers 3 months')
+  })
+
+  it('applies the selected policy only at the simulator signal boundary', () => {
+    const input: DrawdownInput = {
+      preInitiationDate: '2026-06', ageAtPreInitiation: 65, initiationDate: '2026-06',
+      planningAge: 66, btcBalance: 1, retentionPct: 0, planningDiscountPct: 0,
+    }
+    const history = [
+      point('2024-01-31', 110, 50),
+      point('2024-02-29', 220, 0),
+      point('2024-03-31', 330, 100),
+    ]
+    const config = { bmriMultiplierMap: { 0: 0, 50: 1, 100: 2 }, maxMultiplier: 2, minMultiplier: 0 }
+
+    const existing = runBacktest(input, bmriData(history), config, 100)
+    const timed = runBacktest(input, bmriData(history), config, 100, 'bmri_timed_arva')
+    const steady = runBacktest(input, bmriData(history), config, 100, 'steady_arva')
+
+    expect(timed).toEqual(existing)
+    expect(steady.windows[0]!.result.rows.slice(0, 3).map(row => row.cycleMultiplier)).toEqual([1, 1, 1])
+    expect(steady.windows[0]!.policyPath).toEqual(existing.windows[0]!.policyPath)
+    expect(steady.windows[0]!.result.rows.map(row => row.btcPrice)).toEqual(existing.windows[0]!.result.rows.map(row => row.btcPrice))
+  })
+
+  it('records the observed-month boundary separately for each historical window', () => {
+    const input: DrawdownInput = {
+      preInitiationDate: '2026-01', ageAtPreInitiation: 65, initiationDate: '2026-01',
+      planningAge: 70, btcBalance: 1, retentionPct: 0, planningDiscountPct: 5,
+    }
+    const history = Array.from({ length: 36 }, (_, index) => {
+      const date = new Date(Date.UTC(2023, index, 28)).toISOString().slice(0, 10)
+      return point(date, 20_000 + index * 1_000, 50)
+    })
+
+    const result = runBacktest(input, bmriData(history), undefined, 100)
+    const indexByDate = new Map(history.map((entry, index) => [entry.date, index]))
+
+    expect(result.windows.length).toBeGreaterThan(1)
+    for (const window of result.windows) {
+      expect(window.observedMonths).toBe(history.length - indexByDate.get(window.startLabel)!)
+    }
   })
 })
 

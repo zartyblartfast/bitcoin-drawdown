@@ -73,6 +73,18 @@ describe('runForwardPlan', () => {
     expect(a.stitched.summary.totalFiatWithdrawn).not.toBe(c.stitched.summary.totalFiatWithdrawn)
   })
 
+  it('applies the selected policy without changing the forward price path', () => {
+    const history = bmriData(syntheticHistory())
+    const existing = runForwardPlan(baseInput, history, 42)
+    const timed = runForwardPlan(baseInput, history, 42, undefined, undefined, undefined, { policy: 'bmri_timed_arva' })
+    const steady = runForwardPlan(baseInput, history, 42, undefined, undefined, undefined, { policy: 'steady_arva' })
+
+    expect(timed).toEqual(existing)
+    expect(steady.stitched.rows.every(row => row.cycleMultiplier === 1)).toBe(true)
+    expect(steady.stitched.rows.map(row => row.btcPrice)).toEqual(existing.stitched.rows.map(row => row.btcPrice))
+    expect(steady.priceAtInitiation).toEqual(existing.priceAtInitiation)
+  })
+
   it('produces a drawdown-horizon-length monthly series in both variants', () => {
     const result = runForwardPlan(baseInput, bmriData(syntheticHistory()))
     const expected = 30 * 12 // planningAge 80 − initiation age 50
@@ -118,6 +130,29 @@ describe('runForwardPlan', () => {
     // Residuals come from a history where liteIndex is 20 or 80.
     const tagged = result.stitched.rows.slice(0, 24).map(r => r.bmriIndex)
     expect(tagged.every(v => v === 20 || v === 80)).toBe(true)
+  })
+
+  it('preserves the current market override after tagging stitched BMRI rows', () => {
+    const context = {
+      asOfMonth: '2026-06',
+      bundle: createPlanBundle(baseInput, 3, '2026-06-01T00:00:00.000Z', { id: 'plan-1', revisionId: 'revision-1' }),
+      currentMarket: {
+        price: 123_456,
+        bmriIndex: 77,
+        cycleSignal: { regime: 'overbought' as const, multiplier: 1.4, source: 'current BMRI' },
+      },
+    }
+
+    const result = runForwardPlan(baseInput, bmriData(syntheticHistory()), 42, DEFAULT_CYCLE_CONFIG, 12, context)
+    const steady = runForwardPlan(
+      baseInput, bmriData(syntheticHistory()), 42, DEFAULT_CYCLE_CONFIG, 12, context,
+      { policy: 'steady_arva' },
+    )
+
+    expect(result.stitched.rows[0]).toMatchObject({ btcPrice: 123_456, bmriIndex: 77, cycleMultiplier: 1.4 })
+    expect(result.smooth.rows[0]).toMatchObject({ btcPrice: 123_456, bmriIndex: 77, cycleMultiplier: 1.4 })
+    expect(steady.stitched.rows[0]).toMatchObject({ btcPrice: 123_456, bmriIndex: 77, cycleMultiplier: 1 })
+    expect(steady.smooth.rows[0]).toMatchObject({ btcPrice: 123_456, bmriIndex: 77, cycleMultiplier: 1 })
   })
 
   it('passes review facts into both forward variants', () => {

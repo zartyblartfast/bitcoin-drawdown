@@ -46,6 +46,7 @@ function validBundle(): PlanBundle {
   }]
   bundle.recommendations = [{
     month: '2028-07', capturedAt: createdAt, revisionId: 'revision-1',
+    policy: 'bmri_timed_arva',
     recommendedBtc: 0.01, recommendedFiatAtSpot: 600, spotPrice: 60_000,
     bmriIndex: 50, cycleMultiplier: 1, cycleRegime: 'neutral', reason: 'Neutral market.',
   }]
@@ -68,6 +69,18 @@ describe('PlanBundle local persistence', () => {
     expect(loadPlanBundle()).toBeNull()
   })
 
+  it('loads a stored version-2 bundle as BMRI-timed ARVA', () => {
+    const legacy = JSON.parse(JSON.stringify(validBundle())) as Record<string, unknown>
+    legacy.version = 2
+    legacy.revisions = (legacy.revisions as Array<Record<string, unknown>>).map(({ policy: _policy, ...revision }) => revision)
+    store.set(BUNDLE_KEY, JSON.stringify(legacy))
+
+    expect(loadPlanBundle()).toMatchObject({
+      version: CURRENT_PLAN_BUNDLE_VERSION,
+      revisions: [{ policy: 'bmri_timed_arva' }],
+    })
+  })
+
   it('returns false without overwriting the saved bundle when a write fails', () => {
     const bundle = validBundle()
     expect(savePlanBundle(bundle)).toBe(true)
@@ -86,12 +99,36 @@ describe('PlanBundle local persistence', () => {
 describe('PlanBundle JSON transfer', () => {
   it('exports all plan and review data as pretty JSON that imports unchanged', () => {
     const bundle = validBundle()
+    bundle.revisions.push({
+      ...bundle.revisions[0]!,
+      id: 'revision-2',
+      effectiveMonth: '2026-08',
+      createdAt: '2026-08-01T00:00:00.000Z',
+      policy: 'steady_arva',
+    })
     const text = exportPlanBundleJson(bundle)
     const imported = importPlanBundleJson(text)
 
     expect(PLAN_BUNDLE_EXPORT_FILENAME).toBe('bitcoin-drawdown-plan.json')
     expect(text).toBe(`${JSON.stringify(bundle, null, 2)}\n`)
     expect(imported).toEqual({ bundle, errors: [] })
+    expect(imported.bundle?.revisions.map((revision) => revision.policy))
+      .toEqual(['bmri_timed_arva', 'steady_arva'])
+  })
+
+  it('imports a valid version-2 bundle as BMRI-timed ARVA without mutating the parsed payload', () => {
+    const legacy = JSON.parse(JSON.stringify(validBundle())) as Record<string, unknown>
+    legacy.version = 2
+    legacy.revisions = (legacy.revisions as Array<Record<string, unknown>>).map(({ policy: _policy, ...revision }) => revision)
+
+    const imported = importPlanBundleJson(JSON.stringify(legacy))
+
+    expect(imported.bundle).toMatchObject({
+      version: CURRENT_PLAN_BUNDLE_VERSION,
+      revisions: [{ policy: 'bmri_timed_arva' }],
+    })
+    expect(imported.errors).toEqual([])
+    expect(legacy).not.toHaveProperty('revisions.0.policy')
   })
 
   it.each([

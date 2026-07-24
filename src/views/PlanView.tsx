@@ -21,6 +21,17 @@ export function stressSummaryText(stress: StartDateStressSummary): string {
   return `Historical first-year withdrawal stress test: ${stress.sampleCount} historical start conditions; typical / lower / higher historical outcomes.`
 }
 
+export function planHeadline(stress: StartDateStressSummary | null, stitchedStartingIncome: number): { primary: string; supporting: string } {
+  if (!stress || stress.sampleCount === 0) return {
+    primary: `Modelled illustration: about ${fmt$(stitchedStartingIncome)} a month to start`,
+    supporting: 'No historical first-year stress samples are available for this scenario.',
+  }
+  return {
+    primary: `Historically tested starting range: about ${fmt$(stress.firstYearFiatMonthly.p25)} to ${fmt$(stress.firstYearFiatMonthly.p75)} a month`,
+    supporting: `Median across ${stress.sampleCount} historical starts: ${fmt$(stress.firstYearFiatMonthly.median)}. The stitched forward illustration starts at ${fmt$(stitchedStartingIncome)}; it is one modelled path, not the range.`,
+  }
+}
+
 /**
  * PlanView — the forward "what do I get?" tab. One strong vertical rhythm:
  *   1. HERO — the headline answer (start income) + supporting shape sentence
@@ -39,6 +50,7 @@ export function PlanView({ plan, input, horizon, stress, monitoringPhase }: { pl
   // Shape-in-words: compare the two ends of the plan. The thresholds are
   // deliberately coarse — this sentence is orientation, not measurement.
   const start = stats.startingMonthlyIncome
+  const headline = planHeadline(stress, start)
   const end = stats.finalYearMonthlyIncome
   const incomeChange = incomeChangeLabel(start, end)
   const shape = start > 0 && end > 0
@@ -89,11 +101,10 @@ export function PlanView({ plan, input, horizon, stress, monitoringPhase }: { pl
       {/* ── Projection context, not a verdict on the planned start date. ── */}
       <div className="rounded-xl border border-border-strong bg-card p-6 sm:p-8 shadow-lg shadow-black/10">
         <div>
-          <p className="text-h1 text-slate-100 tabular-nums leading-snug">
-            About <span className="text-accent">{fmt$(start)}</span> a month to start.
-          </p>
+          <p className="text-h1 text-slate-100 tabular-nums leading-snug">{headline.primary}</p>
+          <p className="text-body text-slate-100 mt-2 max-w-prose">{headline.supporting}</p>
           <p className="text-body text-muted mt-2 max-w-prose">
-            Over the plan your income {shape} — about {fmt$(end)} a month in the final year —
+            Over the illustrated path your income {shape} — about {fmt$(end)} a month in the final year —
             with {endPhrase}.
           </p>
         </div>

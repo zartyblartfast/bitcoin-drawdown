@@ -4,6 +4,8 @@ import { rebasePricePath, resampleToMonthEnd } from './backtest.js'
 import { deriveTimeline } from './timeline.js'
 import { DEFAULT_CYCLE_CONFIG, type CycleConfig, type DrawdownInput } from './types.js'
 import type { MeanReversionIndex } from '../services/bitcoin-card/types.js'
+import { signalForPolicy } from './withdrawalPolicy.js'
+import type { WithdrawalPolicy } from './planBundle.js'
 
 export interface StartDateStressSummary {
   /** Count of distinct historical 12-month starts replayed. */
@@ -40,6 +42,7 @@ export function runStartDateStress(
   input: DrawdownInput,
   bmriData: MeanReversionIndex,
   config: CycleConfig = DEFAULT_CYCLE_CONFIG,
+  policy: WithdrawalPolicy = 'bmri_timed_arva',
 ): StartDateStressSummary {
   const history = resampleToMonthEnd(bmriData.history)
   const horizon = deriveTimeline(input).drawdownMonths
@@ -60,7 +63,7 @@ export function runStartDateStress(
     const result = runDrawdown(input, prices, () => {
       const point = history[startIndex + offset] ?? history.at(-1)!
       offset++
-      return computeCycleSignal(point.liteIndex, 'neutral', config)
+      return signalForPolicy(policy, computeCycleSignal(point.liteIndex, 'neutral', config))
     })
     const firstYear = result.rows.slice(0, 12)
     if (firstYear.length < 12) continue

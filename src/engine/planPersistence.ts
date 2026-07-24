@@ -1,5 +1,6 @@
 import {
   createPlanBundle,
+  migratePlanBundle,
   validatePlanBundle,
   type PlanBundle,
   type RecommendationSnapshot,
@@ -85,9 +86,8 @@ export function loadProfile(id: string): PlanBundle | null {
     const raw = localStorage.getItem(profileBundleKey(id))
     if (!raw) return null
     const parsed: unknown = JSON.parse(raw)
-    return validatePlanBundle(parsed).ok && (parsed as PlanBundle).metadata.id === id
-      ? parsed as PlanBundle
-      : null
+    const migrated = migratePlanBundle(parsed).bundle
+    return migrated?.metadata.id === id ? migrated : null
   } catch {
     return null
   }
@@ -227,7 +227,7 @@ export function loadPlanBundle(): PlanBundle | null {
     const raw = localStorage.getItem(PLAN_BUNDLE_KEY)
     if (raw) {
       const parsed: unknown = JSON.parse(raw)
-      return validatePlanBundle(parsed).ok ? parsed as PlanBundle : null
+      return migratePlanBundle(parsed).bundle
     }
   } catch {
     return null
@@ -271,10 +271,7 @@ export function importPlanBundleJson(text: string): PlanBundleImportResult {
     return { bundle: null, errors: ['File is not valid JSON'] }
   }
 
-  const validation = validatePlanBundle(parsed)
-  return validation.ok
-    ? { bundle: parsed as PlanBundle, errors: [] }
-    : { bundle: null, errors: validation.errors }
+  return migratePlanBundle(parsed)
 }
 
 function migrateLegacyPersistence(): PlanBundle | null {
@@ -330,6 +327,7 @@ function readLegacyRecommendations(revisionId: string, capturedAt: string): Reco
       month,
       capturedAt,
       revisionId,
+      policy: 'bmri_timed_arva',
       recommendedBtc: entry.recommendedBtc,
       recommendedFiatAtSpot: entry.recommendedFiat,
       spotPrice: entry.btcPrice,

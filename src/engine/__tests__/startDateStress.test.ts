@@ -36,6 +36,18 @@ describe('runStartDateStress', () => {
     expect(summary.firstYearMonthsDeferred.shareWithAnyDeferral).toBeGreaterThan(0)
   })
 
+  it('applies the selected policy across every historical start', () => {
+    const marketData = data([100, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 100, 100, 100])
+    const existing = runStartDateStress(input, marketData)
+    const timed = runStartDateStress(input, marketData, undefined, 'bmri_timed_arva')
+    const steady = runStartDateStress(input, marketData, undefined, 'steady_arva')
+
+    expect(timed).toEqual(existing)
+    expect(steady.sampleCount).toBe(existing.sampleCount)
+    expect(steady.firstYearMonthsReduced).toEqual({ median: 0, shareWithAnyReduction: 0 })
+    expect(steady.firstYearMonthsDeferred).toEqual({ median: 0, shareWithAnyDeferral: 0 })
+  })
+
   it('changes only calendar horizon when a later planned date is selected, not a single future replay', () => {
     const marketData = data(Array.from({ length: 18 }, (_, index) => 100 + index * 10))
     expect(runStartDateStress(input, marketData).sampleCount).toBe(7)

@@ -51,6 +51,8 @@ export type CycleRegime = 'peak' | 'overbought' | 'warm' | 'neutral' | 'value' |
 export interface CycleSignal {
   regime: CycleRegime
   multiplier: number
+  /** BMRI reading used to derive this signal when available (0–100). */
+  bmriIndex?: number
   source: string // human-readable, e.g. "BMRI lite=67, risk=elevated → 1.2x"
 }
 
@@ -111,7 +113,18 @@ export interface ProjectionReviewInfo {
   actualWithdrawalBtc: number | null
   actualAddedBtc: number
   reconciliationBtc: number
-  snapshot: { recommendedBtc: number; spotPrice: number } | null
+  snapshot: {
+    revisionId: string
+    capturedAt: string
+    policy: import('./planBundle.js').WithdrawalPolicy
+    recommendedBtc: number
+    recommendedFiatAtSpot: number
+    spotPrice: number
+    bmriIndex: number | null
+    cycleMultiplier: number
+    cycleRegime: CycleRegime
+    reason: string
+  } | null
 }
 
 export interface ProjectionRow {
@@ -194,6 +207,13 @@ export interface ReviewLog {
 
 // ── Backtest ──
 
+export interface BacktestWindowPath {
+  /** Exact rebased observed/modelled price rows passed to the simulator. */
+  monthlyPrices: number[]
+  /** Exact BMRI-derived signal rows passed to the simulator. */
+  signals: CycleSignal[]
+}
+
 export interface BacktestWindowResult {
   /** Label for this historical window, e.g., "2015-03" (year start). */
   startLabel: string
@@ -203,6 +223,10 @@ export interface BacktestWindowResult {
   regime: CycleRegime
   /** The projection result over this price path. */
   result: ProjectionResult
+  /** Observed month-end rows available from this window's own start before any modelled tail. */
+  observedMonths: number
+  /** Exact simulator inputs for controlled policy comparisons; absent in lightweight test fixtures. */
+  policyPath?: BacktestWindowPath
 }
 
 export interface BacktestResult {
@@ -225,9 +249,8 @@ export interface BacktestResult {
   /** The cycle config used for this backtest. */
   cycleConfig: CycleConfig
   /**
-   * Number of month-end observations in the price history used. Windows are
-   * power-law-extended beyond this point — UI layers must not present rows
-   * past historyMonths as observed evidence (e.g. trajectory charts cut here).
+   * Total month-end observations in the source history. Each window has its own
+   * smaller `observedMonths` boundary because windows begin at different offsets.
    */
   historyMonths: number
   warnings: string[]

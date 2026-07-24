@@ -38,6 +38,8 @@ import { fitPowerLaw, trendPriceAt, monthlyLogStep, type PowerLawFit } from './p
 import { deriveTimeline, monthsBetweenYm } from './timeline.js'
 import { resampleToMonthEnd } from './backtest.js'
 import type { MeanReversionHistoryPoint, MeanReversionIndex } from '../services/bitcoin-card/types.js'
+import { signalForPolicy } from './withdrawalPolicy.js'
+import type { WithdrawalPolicy } from './planBundle.js'
 
 // ── Public types ──
 
@@ -59,6 +61,13 @@ export interface ForwardPlanStats {
    * least once.
    */
   pauses: { medianMonths: number; shareOfSeedsWithPause: number; seeds: number }
+}
+
+export interface ForwardPlanOptions {
+  /** Scales each monthly log-trend increment; 1 preserves production behaviour exactly. */
+  trendGrowthScale?: number
+  /** Withdrawal timing policy; defaults to the pre-optionality BMRI-timed behaviour. */
+  policy?: WithdrawalPolicy
 }
 
 export interface ForwardPlanResult {
@@ -193,13 +202,14 @@ function buildForwardPath(
   fit: PowerLawFit,
   residuals: ResidualMonth[] | null,
   totalMonths: number,
+  trendGrowthScale = 1,
 ): { prices: number[]; liteIndexSeries: number[] } {
   const prices: number[] = []
   const liteIndexSeries: number[] = []
   let trendLevel = spotPrice
   let cursor = anchorMonth.slice(0, 10)
   for (let i = 0; i < totalMonths; i++) {
-    trendLevel *= Math.exp(monthlyLogStep(fit, cursor))
+    trendLevel *= Math.exp(monthlyLogStep(fit, cursor) * trendGrowthScale)
     const r = residuals ? residuals[i]! : null
     prices.push(r ? trendLevel * Math.exp(r.logResidual) : trendLevel)
     liteIndexSeries.push(r ? r.liteIndex : 50)
@@ -226,7 +236,19 @@ export function runForwardPlan(
   config: CycleConfig = DEFAULT_CYCLE_CONFIG,
   blockMonths = 12,
   reviewContext?: ReviewProjectionContext,
+  options: ForwardPlanOptions = {},
 ): ForwardPlanResult {
+  const trendGrowthScale = Number.isFinite(options.trendGrowthScale) && (options.trendGrowthScale ?? 1) >= 0 ? options.trendGrowthScale ?? 1 : 1
+  const policy = options.policy ?? 'bmri_timed_arva'
+  const policyReviewContext = reviewContext?.currentMarket
+    ? {
+        ...reviewContext,
+        currentMarket: {
+          ...reviewContext.currentMarket,
+          cycleSignal: signalForPolicy(policy, reviewContext.currentMarket.cycleSignal),
+        },
+      }
+    : reviewContext
   const warnings: string[] = []
   const history = resampleToMonthEnd(bmriData.history)
   const spotPrice = bmriData.latest.price
@@ -258,8 +280,8 @@ export function runForwardPlan(
     const flatRows = runDrawdown(
       input,
       Array.from({ length: deriveTimeline(input).drawdownMonths }, () => spotPrice),
-      () => computeCycleSignal(50, 'neutral', config),
-      reviewContext,
+      () => signalForPolicy(policy, computeCycleSignal(50, 'neutral', config)),
+      policyReviewContext,
     )
     const emptyFit: PowerLawFit = { beta: 0, bands: [], r2: 0, residualStd: 0, n: history.length }
     return {
@@ -278,6 +300,9 @@ export function runForwardPlan(
   const tl = deriveTimeline(input)
   const totalMonths = tl.preInitiationMonths + tl.drawdownMonths
 
+  warnings.push(
+    `Secular trend assumption: monthly fitted power-law log-growth increments are scaled to ${trendGrowthScale.toFixed(1)}×. This is a sensitivity assumption, not a forecast or probability.`,
+  )
   // Sanity: the power law extrapolates the PAST fitted growth; it is not a forecast.
   warnings.push(
     `Forward projection: anchored to spot $${Math.round(spotPrice).toLocaleString('en-US')} at ${anchorMonth}, ` +
@@ -290,7 +315,7 @@ export function runForwardPlan(
   const allResiduals = extractResiduals(history, fit)
 
   // 2) Smooth variant: trend only.
-  const smoothPath = buildForwardPath(anchorMonth, spotPrice, fit, null, totalMonths)
+  const smoothPath = buildForwardPath(anchorMonth, spotPrice, fit, null, totalMonths, trendGrowthScale)
 
   // Split into pre-initiation (fiat repricing only — coin amount is unchanged,
   // matching the two-stage model) and drawdown (runDrawdown) slices.
@@ -303,7 +328,7 @@ export function runForwardPlan(
     return (_year: number, _month: number): CycleSignal => {
       const lite = liteIndexSeries ? (liteIndexSeries[pre + offset] ?? 50) : 50
       offset++
-      return computeCycleSignal(lite, 'neutral', config)
+      return signalForPolicy(policy, computeCycleSignal(lite, 'neutral', config))
     }
   }
 
@@ -311,10 +336,10 @@ export function runForwardPlan(
    *  Returns the result plus the full forward price series (pre + drawdown). */
   const runStitched = (s: number): { result: ProjectionResult; liteIndexSeries: number[]; prices: number[] } => {
     const residuals = stitchResiduals(allResiduals, totalMonths, blockMonths, s)
-    const path = buildForwardPath(anchorMonth, spotPrice, fit, residuals, totalMonths)
+    const path = buildForwardPath(anchorMonth, spotPrice, fit, residuals, totalMonths, trendGrowthScale)
     // btcBalance is a coin amount as of preInitiationDate — it does NOT change
     // over the pre-initiation stage; input passes through unchanged.
-    const result = runDrawdown(input, path.prices.slice(pre), makeSignalFn(path.liteIndexSeries), reviewContext)
+    const result = runDrawdown(input, path.prices.slice(pre), makeSignalFn(path.liteIndexSeries), policyReviewContext)
     return { result, liteIndexSeries: path.liteIndexSeries, prices: path.prices }
   }
 
@@ -325,11 +350,16 @@ export function runForwardPlan(
     stitched: pre > 0 && stitchedRun.prices.length >= pre ? stitchedRun.prices[pre - 1]! : spotPrice,
     smooth: pre > 0 && smoothPath.prices.length >= pre ? smoothPath.prices[pre - 1]! : spotPrice,
   }
-  const smooth = runDrawdown(input, smoothDrawdown, makeSignalFn(null), reviewContext)
+  const smooth = runDrawdown(input, smoothDrawdown, makeSignalFn(null), policyReviewContext)
 
-  // Tag stitched rows with the BMRI index used (backtest does this via caller too).
+  // Tag stitched rows with the BMRI index that drove each month (backtest does this via caller too).
+  // Preserve the explicit current-market tag applied by runDrawdown for the review month.
   for (let i = 0; i < stitched.rows.length; i++) {
-    stitched.rows[i]!.bmriIndex = stitchedRun.liteIndexSeries[pre + i] ?? 0
+    const row = stitched.rows[i]!
+    const monthKey = `${row.year}-${String(row.month).padStart(2, '0')}`
+    if (!reviewContext?.currentMarket || monthKey !== reviewContext.asOfMonth) {
+      row.bmriIndex = stitchedRun.liteIndexSeries[pre + i] ?? 0
+    }
   }
 
   // ── Decision-relevant stats ──

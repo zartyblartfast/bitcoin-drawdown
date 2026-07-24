@@ -24,7 +24,7 @@ function windowOf(rows: ProjectionRow[]): BacktestWindowResult {
     warnings: [],
     phase: { phase: 'active_drawdown', monthsToInitiation: 0, monthsRemaining: rows.length, currentYear: 2026, currentMonth: 6 },
   }
-  return { startLabel: '2026-06', startYear: 2026, regime: 'neutral', result }
+  return { startLabel: '2026-06', startYear: 2026, regime: 'neutral', observedMonths: rows.length, result }
 }
 
 describe('buildFanSeries', () => {

@@ -113,6 +113,22 @@ describe('ProfileLibrary persistence', () => {
     expect(loadProfile('plan-a')).toEqual(bundle)
   })
 
+  it('loads an indexed version-2 profile as BMRI-timed ARVA', () => {
+    const bundle = createPlanBundle(input, 3, '2026-07-23T12:00:00.000Z', {
+      id: 'plan-a', name: 'Plan A', revisionId: 'revision-a',
+    })
+    expect(createProfile(bundle)).toBe(true)
+    const legacy = JSON.parse(JSON.stringify(bundle)) as Record<string, unknown>
+    legacy.version = 2
+    legacy.revisions = (legacy.revisions as Array<Record<string, unknown>>).map(({ policy: _policy, ...revision }) => revision)
+    store.set('bitcoin-drawdown:plan-profile:plan-a', JSON.stringify(legacy))
+
+    expect(loadProfile('plan-a')).toMatchObject({
+      version: 3,
+      revisions: [{ policy: 'bmri_timed_arva' }],
+    })
+  })
+
   it('preserves profile A review history when profile B is saved and activated', () => {
     const planA = createPlanBundle(input, 3, '2026-07-23T12:00:00.000Z', {
       id: 'plan-a', name: 'Plan A', revisionId: 'revision-a',

@@ -12,11 +12,13 @@ export function BacktestView({ result, planningAge, initiationDate }: { result: 
   const s = result.summary
   const comparison = currentPriceComparison(result)
   const collapse = tailCollapseSummary(result)
+  const includesModelledTail = result.windows.some(window => window.result.rows.length > window.observedMonths)
   return (
     <div className="space-y-8">
       <div>
         <h2 className="text-h2 text-slate-100">Historical checks</h2>
         <p className="text-small text-muted mt-1">How this exact scenario behaved across comparable historical Bitcoin cycles.</p>
+        {includesModelledTail && <p className="text-small text-accent-soft mt-2">Full-plan cards and table continue beyond each window's observed history using the disclosed power-law price tail and carried BMRI. The trajectory chart stops at each window's own last observed month.</p>}
       </div>
       <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
         <Card label="Avg monthly @ current price" value={fmt$(comparison.avg)} />
@@ -51,7 +53,7 @@ export function BacktestView({ result, planningAge, initiationDate }: { result: 
 
       {result.windows.length > 0 && (
         <div className="rounded-xl border border-border bg-card p-5 sm:p-6">
-          <WindowTrajectoriesChart windows={result.windows} historyMonths={result.historyMonths} initiationDate={initiationDate} />
+          <WindowTrajectoriesChart windows={result.windows} initiationDate={initiationDate} />
         </div>
       )}
 
@@ -176,11 +178,8 @@ function tailCollapseSummary(result: BacktestResult): {
  * evidence — drawing them as if they were data is misleading, so every line
  * stops at the last real month. The x-axis ends there too.
  */
-function WindowTrajectoriesChart({ windows, historyMonths, initiationDate }: {
+function WindowTrajectoriesChart({ windows, initiationDate }: {
   windows: BacktestWindowResult[]
-  /** Month-end observations in the real history — rows past this are the
-   *  power-law-extended tail and must not be drawn as evidence. */
-  historyMonths: number
   initiationDate: string
 }) {
   const [initY, initM] = initiationDate.split('-').map(Number)
@@ -188,12 +187,11 @@ function WindowTrajectoriesChart({ windows, historyMonths, initiationDate }: {
     const total = (initY ?? 0) * 12 + (initM ?? 1) - 1 + month
     return String(Math.floor(total / 12))
   }
-  // Cut every window at the end of real history. All windows replay the same
-  // history from different start offsets, so one bound applies to all; a
-  // window shorter than that (short horizon) keeps its own length.
+  // Cut every window at its own last observed row. Later-start windows have a
+  // smaller observed range even though every window shares the source dataset.
   const cutWindows = windows.map(w => ({
     ...w,
-    result: { ...w.result, rows: w.result.rows.slice(0, Math.max(1, historyMonths)) },
+    result: { ...w.result, rows: w.result.rows.slice(0, Math.max(1, w.observedMonths)) },
   }))
   // Income valued at today's spot — same basis as the "Avg/mo @ current price"
   // cards (current price = row[0].btcPrice of the rebased path, shared by all windows).

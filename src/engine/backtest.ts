@@ -14,6 +14,8 @@ import type { MeanReversionHistoryPoint, MeanReversionIndex } from '../services/
 import { selectHistoricalStarts } from './marketState.js'
 import { fitPowerLaw, impliedAnnualGrowth, monthlyLogStep, type PowerLawFit } from './powerLaw.js'
 import { deriveTimeline } from './timeline.js'
+import { signalForPolicy } from './withdrawalPolicy.js'
+import type { WithdrawalPolicy } from './planBundle.js'
 
 /** Resample dated observations to one month-end point per calendar month. */
 export function resampleToMonthEnd(history: MeanReversionHistoryPoint[]): MeanReversionHistoryPoint[] {
@@ -113,6 +115,7 @@ export function runBacktest(
   bmriData: MeanReversionIndex,
   config: CycleConfig = DEFAULT_CYCLE_CONFIG,
   regimeBand: number = 5,
+  policy: WithdrawalPolicy = 'bmri_timed_arva',
 ): BacktestResult {
   const warnings: string[] = []
   const history = resampleToMonthEnd(bmriData.history)
@@ -191,6 +194,7 @@ export function runBacktest(
     for (let j = startIdx; j < history.length && historicalPrices.length < totalMonths; j++) {
       historicalPrices.push(history[j]!.price)
     }
+    const observedMonths = historicalPrices.length
     const monthlyPrices = rebasePricePath(historicalPrices, latest.price)
     // Extend short paths with the power-law tail (or flat pad as fallback).
     if (monthlyPrices.length < totalMonths && monthlyPrices.length > 0) {
@@ -220,7 +224,7 @@ export function runBacktest(
     const signalFn = (_year: number, _month: number): CycleSignal => {
       const signal = windowSignals[signalOffset] ?? fallbackSignal
       signalOffset++
-      return signal
+      return signalForPolicy(policy, signal)
     }
 
     const result = runDrawdown(input, monthlyPrices, signalFn)
@@ -229,6 +233,8 @@ export function runBacktest(
       startLabel: startDate,
       startYear,
       regime: regimeFromBmri(startPoint.liteIndex),
+      observedMonths,
+      policyPath: { monthlyPrices: [...monthlyPrices], signals: windowSignals.map(signal => ({ ...signal })) },
       result,
     })
   }

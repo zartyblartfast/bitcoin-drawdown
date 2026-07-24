@@ -74,6 +74,7 @@ export function computeCycleSignal(
   return {
     regime,
     multiplier,
+    bmriIndex,
     source: `BMRI lite=${Math.round(bmriIndex)}, risk=${riskBand} → ${multiplier.toFixed(2)}x`,
   }
 }
