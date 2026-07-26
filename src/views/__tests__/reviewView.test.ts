@@ -2,7 +2,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { createPlanBundle, type MonitoringPhase } from '../../engine'
-import { ReviewView } from '../ReviewView'
+import { ReviewView, reviewAction } from '../ReviewView'
 import type { DrawdownInput } from '../../engine'
 
 const input: DrawdownInput = { preInitiationDate: '2026-07', ageAtPreInitiation: 65, initiationDate: '2027-07', planningAge: 92, btcBalance: 1, retentionPct: 0, planningDiscountPct: 5 }
@@ -10,8 +10,20 @@ const bundle = () => createPlanBundle(input, 3, '2026-07-23T00:00:00.000Z', { id
 const render = (phase: MonitoringPhase, currentRow = null, dataStatus: 'ready' | 'unavailable' = 'ready') => renderToStaticMarkup(createElement(ReviewView, { bundle: bundle(), phase, currentRow, dataStatus, onChange: () => {} }))
 
 describe('ReviewView monitoring states', () => {
-  it('keeps an unstarted profile exploratory', () => {
+  it('puts the phase-appropriate next action first', () => {
+    expect(reviewAction({ kind: 'not_monitoring' }, 'ready')).toEqual({
+      title: 'This profile is exploratory',
+      detail: 'Start monitoring this plan before recording real-world BTC facts.',
+    })
+    expect(reviewAction({ kind: 'monitoring_before_drawdown', monthsUntilDrawdown: 12 }, 'ready').title)
+      .toBe('No withdrawal is planned this month')
+    expect(reviewAction({ kind: 'drawdown', monthsSincePlannedStart: 0 }, 'unavailable').title)
+      .toBe('Live recommendation unavailable')
+  })
+
+  it('makes lifecycle and its next action explicit for an exploratory profile', () => {
     const html = render({ kind: 'not_monitoring' })
+    for (const text of ['Plan lifecycle', 'Explore', 'Monitor', 'Draw down', 'Start monitoring this plan']) expect(html).toContain(text)
     expect(html).toContain('This profile is exploratory')
     expect(html).not.toContain('Record withdrawal')
   })

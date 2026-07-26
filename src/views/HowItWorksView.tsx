@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode } from 'react'
+import { Fragment, useState, type ReactNode } from 'react'
 import aboutMarkdown from '../../docs/ABOUT.md?raw'
 
 export interface AboutSection {
@@ -116,7 +116,7 @@ function renderMarkdown(markdown: string): ReactNode[] {
       paragraph.push(next)
       index += 1
     }
-    blocks.push(<p key={`paragraph-${index}`} className="my-5 max-w-4xl text-body leading-relaxed text-slate-200">{inlineMarkdown(paragraph.join(' '))}</p>)
+    blocks.push(<p key={`paragraph-${index}`} className="my-5 max-w-[78rem] text-body leading-relaxed text-slate-200">{inlineMarkdown(paragraph.join(' '))}</p>)
   }
 
   return blocks
@@ -124,9 +124,15 @@ function renderMarkdown(markdown: string): ReactNode[] {
 
 const aboutDocument = splitAboutDocument(aboutMarkdown)
 
+/** State transition for a native-details accordion: one section, or none, is open. */
+export function nextExpandedSection(current: number | null, section: number, isOpen: boolean): number | null {
+  return isOpen ? section : current === section ? null : current
+}
+
 export function HowItWorksView() {
+  const [expandedIndex, setExpandedIndex] = useState<number | null>(0)
   return (
-    <article className="mx-auto max-w-5xl space-y-7" aria-labelledby="how-it-works-title">
+    <article className="mx-auto w-full max-w-[96rem] space-y-7" aria-labelledby="how-it-works-title">
       <header className="rounded-xl border border-border bg-card p-6 sm:p-8">
         <p className="mb-2 text-body font-semibold uppercase tracking-wide text-accent-soft">Planning method and evidence</p>
         <h1 id="how-it-works-title" className="text-3xl font-bold tracking-tight text-slate-50 sm:text-4xl">How the Bitcoin Drawdown Planner works</h1>
@@ -135,7 +141,12 @@ export function HowItWorksView() {
 
       <div className="space-y-4">
         {aboutDocument.sections.map((section, index) => (
-          <details key={section.title} open={index === 0} className="group overflow-hidden rounded-xl border border-border bg-card">
+          <details
+            key={section.title}
+            open={expandedIndex === index}
+            onToggle={event => setExpandedIndex(nextExpandedSection(expandedIndex, index, event.currentTarget.open))}
+            className="group overflow-hidden rounded-xl border border-border bg-card"
+          >
             <summary className="cursor-pointer select-none px-6 py-5 text-h2 font-semibold text-slate-50 outline-none transition-colors hover:bg-card-soft focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent sm:px-8">
               {section.title}
             </summary>

@@ -31,6 +31,10 @@ interface FanChartProps {
   logScale?: boolean
 }
 
+export function chartTickInterval(monthCount: number): number {
+  return monthCount > 120 ? 47 : 23
+}
+
 export function FanChart({ title, subtitle, data, format, unit, initiationDate, info, logScale }: FanChartProps) {
   // Label every ~2 years with the calendar year derived from initiation.
   const [initY, initM] = initiationDate.split('-').map(Number)
@@ -58,7 +62,7 @@ export function FanChart({ title, subtitle, data, format, unit, initiationDate, 
           <ComposedChart data={chartData} margin={{ top: 8, right: 16, bottom: 8, left: 12 }}>
             <CartesianGrid {...GRID_PROPS} />
             <XAxis dataKey="month" tickFormatter={tickYear} tick={AXIS_TICK}
-              interval={23} minTickGap={24} stroke={AXIS_STROKE} />
+              interval={chartTickInterval(chartData.length)} minTickGap={24} stroke={AXIS_STROKE} />
             <YAxis tickFormatter={v => yFormat(v as number)} tick={AXIS_TICK}
               width={84} stroke={AXIS_STROKE} />
             <Tooltip

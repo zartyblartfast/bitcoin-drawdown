@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, type ReactNode } from 'react'
 import {
   runBacktest, runPolicyComparisonForBacktestWindow, runBmriSensitivityForBacktestWindow, runIncomePriorityComparison, runStartDateStress, getMonitoringPhase, plannedDrawdownHorizon, inferPhase,
   deriveTimeline, computeCycleSignal, regimeFromBmri,
@@ -36,7 +36,26 @@ export function tabFromKey(current: TabId, key: string): TabId | null {
   return null
 }
 
-export default function App() {
+export function PlanEvidenceDisclosure({ label, description, children, className = 'mt-10' }: {
+  label: string
+  description: string
+  children?: ReactNode
+  className?: string
+}) {
+  return <details className={`${className} rounded-xl border border-border bg-card-soft/50 p-5 sm:p-6`}>
+    <summary className="cursor-pointer text-h2 text-accent-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
+      {label}
+    </summary>
+    <p className="mt-2 text-small text-muted">{description}</p>
+    <div className="mt-5">{children}</div>
+  </details>
+}
+
+export interface AppProps {
+  loadLiveData?: boolean
+}
+
+export default function App({ loadLiveData = true }: AppProps = {}) {
   // Open the active complete browser-local profile once at startup; a new browser
   // gets one fresh complete profile rather than a detached single-plan draft.
   const [initialPlan] = useState<PlanBundle>(() => openProfileSession(
@@ -63,6 +82,13 @@ export default function App() {
   const [incomePriorityComparison, setIncomePriorityComparison] = useState<IncomePriorityComparisonResult | null>(null)
   const [phase, setPhase] = useState<PhaseInfo>(() => inferPhase(input))
   const [tab, setTab] = useState<TabId>('plan')
+  const [scenarioOpen, setScenarioOpen] = useState(false)
+  const [planToolsOpen, setPlanToolsOpen] = useState(false)
+  const scenarioHeadingRef = useRef<HTMLHeadingElement>(null)
+
+  useEffect(() => {
+    if (scenarioOpen) scenarioHeadingRef.current?.focus()
+  }, [scenarioOpen])
 
   // Settings and every Review fact persist together in the active complete profile.
   useEffect(() => {
@@ -97,7 +123,9 @@ export default function App() {
     }).finally(() => setLoading(false))
   }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(fetchData, [])
+  useEffect(() => {
+    if (loadLiveData) fetchData()
+  }, [loadLiveData])
 
   useEffect(() => {
     if (!bmriData || !spotPrice) return
@@ -285,6 +313,45 @@ export default function App() {
           </div>
         )}
 
+        <section aria-label="Explore your plan" className="sm:sticky sm:top-3 z-20 mb-8 rounded-2xl border border-border-strong bg-card p-4 shadow-lg shadow-black/20 sm:p-5">
+          <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <h2 className="text-h2 text-slate-100">Explore your plan</h2>
+              <p className="mt-1 text-small text-muted">Choose the view you need — your plan, income ranges, historical checks, review, or the method.</p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="rounded-full border border-accent/30 bg-accent/10 px-3 py-1 text-small font-medium text-accent-soft">Plan views</span>
+              <button aria-controls="scenario-panel" aria-expanded={scenarioOpen} onClick={() => setScenarioOpen(open => !open)} className="rounded-lg border border-border px-3 py-2 text-small font-semibold text-slate-100 hover:border-accent hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
+                Adjust scenario
+              </button>
+              <button aria-controls="plan-tools-panel" aria-expanded={planToolsOpen} onClick={() => setPlanToolsOpen(open => !open)} className="rounded-lg border border-border px-3 py-2 text-small font-semibold text-slate-100 hover:border-accent hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
+                Plan tools
+              </button>
+            </div>
+          </div>
+          <div className="flex gap-2 overflow-x-auto overscroll-x-contain rounded-xl border border-border bg-card-soft/70 p-1.5" role="tablist" aria-label="Plan views">
+            {TABS.map(t => (
+              <button key={t} id={`tab-${t}`} aria-controls={`panel-${t}`} onClick={() => setTab(t)} onKeyDown={event => {
+                const next = tabFromKey(t, event.key)
+                if (!next) return
+                event.preventDefault()
+                setTab(next)
+                requestAnimationFrame(() => document.getElementById(`tab-${next}`)?.focus())
+              }} role="tab" aria-selected={tab === t} tabIndex={tab === t ? 0 : -1}
+                className={`shrink-0 whitespace-nowrap rounded-lg px-4 py-3 text-body font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-card ${
+                  tab === t ? 'bg-accent text-app shadow-sm shadow-black/30' : 'text-slate-200 hover:bg-card hover:text-slate-100'
+                }`}>
+                {t === 'plan' ? 'Your plan' : t === 'windows' ? 'Income ranges' : t === 'how-it-works' ? 'How it works' : t}
+              </button>
+            ))}
+          </div>
+        </section>
+
+        {planToolsOpen && <section id="plan-tools-panel" aria-label="Plan tools" className="mb-8 rounded-2xl border border-border bg-card-soft/50 p-4 sm:p-6">
+          <div className="mb-5">
+            <h2 className="text-h2 text-slate-100">Plan tools and monitoring</h2>
+            <p className="mt-1 text-small text-muted">Manage this browser-local plan or start monitoring only when it becomes real.</p>
+          </div>
         <ProfileManager
           activeProfileId={profileLibrary?.activeProfileId ?? null}
           profiles={profileLibrary?.profiles ?? []}
@@ -303,12 +370,13 @@ export default function App() {
         />
 
         <MonitoringStatus phase={monitoringPhase} initiationDate={input.initiationDate} onStart={startMonitoring} />
+        </section>}
 
-        <section className="mb-8 bg-card rounded-xl border border-border-strong p-5 sm:p-6 relative overflow-visible shadow-lg shadow-black/10">
-          <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 mb-4">
+        {scenarioOpen && <section id="scenario-panel" aria-label="Live scenario controls" className="mb-8 rounded-2xl border border-border-strong bg-card p-5 shadow-lg shadow-black/10 sm:p-6">
+          <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
             <div>
               <div className="flex items-center gap-2">
-                <h2 className="text-h2 text-slate-100">Scenario</h2>
+                <h2 id="scenario-heading" ref={scenarioHeadingRef} tabIndex={-1} className="text-h2 text-slate-100">Scenario</h2>
                 <Info caption="Scenario tools">
                   <p>Your scenario auto-saves in this browser.</p>
                   <p>Export copies it to a JSON file for your other device; Import loads such a file. Reset returns every field to the app defaults.</p>
@@ -328,35 +396,57 @@ export default function App() {
                   </p>
                 </Info>
               </div>
-              <p className="text-small text-muted mt-1">Adjust an assumption and see every plan view update straight away.</p>
+              <p className="mt-1 text-small text-muted">Changes update every plan view immediately.</p>
             </div>
-            <span className="text-small text-accent-soft">Live controls</span>
+            <span className="rounded-full border border-accent/30 bg-accent/10 px-3 py-1 text-small font-medium text-accent-soft">Live controls</span>
           </div>
-          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-7">
-            <TextField label="Position as-of" value={input.preInitiationDate} onChange={v => set('preInitiationDate', v)} />
-            <NumField label="Age then" value={input.ageAtPreInitiation} onChange={v => set('ageAtPreInitiation', v)} />
-            <DecimalField label="BTC balance" value={input.btcBalance} onChange={v => set('btcBalance', v)} />
-            <TextField label="Drawdown starts" value={input.initiationDate} onChange={v => set('initiationDate', v)} />
-            <NumField label="Planning age" value={input.planningAge} onChange={v => set('planningAge', v)} />
-            <NumField
-              label="Keep aside %"
-              labelAccessory={<Info caption="Keep aside %"><p>The percentage of your starting Bitcoin that the plan will not schedule for spending. It is a BTC retention floor, not a cash reserve: with 10% on a 1 BTC plan, the model keeps 0.10 BTC aside.</p></Info>}
-              value={input.retentionPct}
-              onChange={v => set('retentionPct', v)}
-            />
-            <DecimalField label="Inflation %" value={inflationPct} onChange={setInflationPct} />
+
+          <div className="grid gap-5 xl:grid-cols-12">
+            <section className="rounded-xl border border-border bg-card-soft/50 p-4 xl:col-span-5" aria-labelledby="scenario-starting-position">
+              <h3 id="scenario-starting-position" className="text-small font-semibold uppercase tracking-wide text-accent-soft">Starting position</h3>
+              <div className="mt-3 grid gap-4 sm:grid-cols-3">
+                <TextField label="Position as-of" value={input.preInitiationDate} onChange={v => set('preInitiationDate', v)} />
+                <NumField label="Age then" value={input.ageAtPreInitiation} onChange={v => set('ageAtPreInitiation', v)} />
+                <DecimalField label="BTC balance" value={input.btcBalance} onChange={v => set('btcBalance', v)} />
+              </div>
+            </section>
+
+            <section className="rounded-xl border border-border bg-card-soft/50 p-4 xl:col-span-3" aria-labelledby="scenario-timing">
+              <h3 id="scenario-timing" className="text-small font-semibold uppercase tracking-wide text-accent-soft">Timing</h3>
+              <div className="mt-3 grid gap-4 sm:grid-cols-2 xl:grid-cols-1">
+                <TextField label="Drawdown starts" value={input.initiationDate} onChange={v => set('initiationDate', v)} />
+                <NumField label="Planning age" value={input.planningAge} onChange={v => set('planningAge', v)} />
+              </div>
+            </section>
+
+            <section className="rounded-xl border border-border bg-card-soft/50 p-4 xl:col-span-4" aria-labelledby="scenario-display">
+              <h3 id="scenario-display" className="text-small font-semibold uppercase tracking-wide text-accent-soft">Display</h3>
+              <div className="mt-3 grid gap-4 sm:grid-cols-2">
+                <NumField
+                  label="Keep aside %"
+                  labelAccessory={<Info caption="Keep aside %"><p>The percentage of your starting Bitcoin that the plan will not schedule for spending. It is a BTC retention floor, not a cash reserve: with 10% on a 1 BTC plan, the model keeps 0.10 BTC aside.</p></Info>}
+                  value={input.retentionPct}
+                  onChange={v => set('retentionPct', v)}
+                />
+                <DecimalField label="Inflation %" value={inflationPct} onChange={setInflationPct} />
+              </div>
+            </section>
+
+            <section className="rounded-xl border border-border bg-card-soft/50 p-4 xl:col-span-12" aria-labelledby="scenario-withdrawal-policy">
+              <h3 id="scenario-withdrawal-policy" className="text-small font-semibold uppercase tracking-wide text-accent-soft">Withdrawal policy</h3>
+              <IncomeShapeSelector
+                planningDiscountPct={input.planningDiscountPct}
+                onSelect={v => set('planningDiscountPct', v)}
+              />
+              <WithdrawalPolicySelector
+                policy={policy}
+                onSelect={setPolicy}
+                evidence={bmriComparisons.length > 0
+                  ? <BmriComparison comparisons={bmriComparisons} />
+                  : <p className="text-small text-muted">Comparison evidence is available after live market history loads.</p>}
+              />
+            </section>
           </div>
-          <IncomeShapeSelector
-            planningDiscountPct={input.planningDiscountPct}
-            onSelect={v => set('planningDiscountPct', v)}
-          />
-          <WithdrawalPolicySelector
-            policy={policy}
-            onSelect={setPolicy}
-            evidence={bmriComparisons.length > 0
-              ? <BmriComparison comparisons={bmriComparisons} />
-              : <p className="text-small text-muted">Comparison evidence is available after live market history loads.</p>}
-          />
           <input
             ref={importFileRef}
             type="file"
@@ -374,46 +464,43 @@ export default function App() {
               {timeline.preInitiationMonths} months until drawdowns begin — you'll be {timeline.ageAtInitiation.toFixed(1)}, then {timeline.drawdownMonths} months to age {input.planningAge}. Your BTC balance stays in BTC until you choose to record a real change in Review.
             </p>
           )}
-        </section>
+        </section>}
 
-        <section className="mb-8">
-          <div className="flex gap-2 mb-6 overflow-x-auto overscroll-x-contain border-b border-border" role="tablist" aria-label="Plan views">
-            {TABS.map(t => (
-              <button key={t} id={`tab-${t}`} aria-controls={`panel-${t}`} onClick={() => setTab(t)} onKeyDown={event => {
-                const next = tabFromKey(t, event.key)
-                if (!next) return
-                event.preventDefault()
-                setTab(next)
-                requestAnimationFrame(() => document.getElementById(`tab-${next}`)?.focus())
-              }} role="tab" aria-selected={tab === t} tabIndex={tab === t ? 0 : -1}
-                className={`shrink-0 whitespace-nowrap px-4 py-3 text-body font-medium capitalize border-b-2 transition-colors ${
-                  tab === t ? 'border-accent text-accent' : 'border-transparent text-muted hover:text-slate-200'
-                }`}>
-                {t === 'plan' ? 'Your plan' : t === 'windows' ? 'Income ranges' : t === 'how-it-works' ? 'How it works' : t}
-              </button>
-            ))}
-          </div>
 
+        <main aria-label="Plan workspace">
+          <section className="mb-8">
           <div id={`panel-${tab}`} role="tabpanel" aria-labelledby={`tab-${tab}`}>
             {tab === 'plan' && forwardPlan && <>
               <PlanView plan={forwardPlan} input={input} horizon={horizon} stress={startDateStress} monitoringPhase={monitoringPhase} />
-              {incomePriorityComparison && <div className="mt-10"><IncomePriorityComparison comparison={incomePriorityComparison} planningAge={input.planningAge} /></div>}
-              {secularStress && <div className="mt-10"><SecularStressView stress={secularStress} planningAge={input.planningAge} /></div>}
+              {incomePriorityComparison && <PlanEvidenceDisclosure
+                label="Show income-priority trade-offs"
+                description="Compare how the three income shapes schedule Bitcoin. Historical results and modelled illustrations are labelled separately inside."
+              >
+                <IncomePriorityComparison comparison={incomePriorityComparison} planningAge={input.planningAge} />
+              </PlanEvidenceDisclosure>}
+              {secularStress && <PlanEvidenceDisclosure
+                className="mt-6"
+                label="Show secular price-assumption stress"
+                description="These are sensitivity assumptions, not forecasts or probabilities. The full labelled comparison is available inside."
+              >
+                <SecularStressView stress={secularStress} planningAge={input.planningAge} />
+              </PlanEvidenceDisclosure>}
             </>}
-            {tab === 'backtest' && backtest && <>
+            {tab === 'backtest' && backtest && <div className="space-y-10">
+              <BacktestView result={backtest} planningAge={input.planningAge} initiationDate={input.initiationDate} />
               {bmriComparisons.length > 0 && <BmriComparison comparisons={bmriComparisons} />}
               {bmriSensitivity.length > 0 && <BmriSensitivityView results={bmriSensitivity} />}
-              <BacktestView result={backtest} planningAge={input.planningAge} initiationDate={input.initiationDate} />
-            </>}
+            </div>}
             {tab === 'windows' && backtest && backtest.windows.length > 0 && (
               <WindowsView backtest={backtest} planningAge={input.planningAge} initiationDate={input.initiationDate} inflationPct={inflationPct} />
             )}
             {tab === 'review' && (
-              <ReviewView bundle={planBundle} phase={monitoringPhase} dataStatus={bmriData && forwardPlan ? 'ready' : 'unavailable'} onChange={setPlanBundle} currentRow={forwardPlan?.stitched.rows.find(row => `${row.year}-${String(row.month).padStart(2, '0')}` === currentMonth) ?? null} />
+              <ReviewView bundle={planBundle} phase={monitoringPhase} dataStatus={bmriData && forwardPlan ? 'ready' : 'unavailable'} onChange={setPlanBundle} onStartMonitoring={startMonitoring} currentRow={forwardPlan?.stitched.rows.find(row => `${row.year}-${String(row.month).padStart(2, '0')}` === currentMonth) ?? null} />
             )}
             {tab === 'how-it-works' && <HowItWorksView />}
           </div>
-        </section>
+          </section>
+        </main>
 
         <footer className="mt-8 text-small text-muted border-t border-border pt-4">
           For modelling and education only. Not financial, investment, tax, or retirement advice.

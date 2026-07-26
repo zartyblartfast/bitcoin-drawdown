@@ -2,9 +2,14 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import aboutMarkdown from '../../../docs/ABOUT.md?raw'
-import { HowItWorksView, splitAboutDocument } from '../HowItWorksView'
+import { HowItWorksView, nextExpandedSection, splitAboutDocument } from '../HowItWorksView'
 
 describe('HowItWorksView', () => {
+  it('keeps only the section the reader opens expanded', () => {
+    expect(nextExpandedSection(0, 3, true)).toBe(3)
+    expect(nextExpandedSection(3, 3, false)).toBeNull()
+  })
+
   it('uses every top-level section from the canonical About document', () => {
     const document = splitAboutDocument(aboutMarkdown)
 

@@ -1,7 +1,8 @@
-import { createElement } from 'react'
+import { act, createElement } from 'react'
+import { createRoot } from 'react-dom/client'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, it } from 'vitest'
-import App, { tabFromKey } from '../../App'
+import App, { PlanEvidenceDisclosure, tabFromKey, type AppProps } from '../../App'
 
 describe('App navigation', () => {
   beforeEach(() => {
@@ -39,6 +40,54 @@ describe('App navigation', () => {
     expect(tabFromKey('review', 'End')).toBe('how-it-works')
   })
 
+  it('presents plan views as a named primary navigator rather than a bare tab row', () => {
+    const tablist = document.querySelector('[role="tablist"]')
+    const navigator = tablist?.closest('section')
+
+    expect(navigator?.getAttribute('aria-label')).toBe('Explore your plan')
+    expect(navigator?.textContent).toContain('Explore your plan')
+    expect(navigator?.textContent).toContain('Choose the view you need')
+  })
+
+  it('keeps the primary navigator available while scenario detail is closed by default', () => {
+    const navigator = document.querySelector('section[aria-label="Explore your plan"]')
+
+    expect(navigator?.classList.contains('sm:sticky')).toBe(true)
+    expect(navigator?.classList.contains('sticky')).toBe(false)
+    expect(document.querySelector('section[aria-label="Live scenario controls"]')).toBeNull()
+  })
+
+  it('starts in a plan workspace with explicit utility entry points instead of an admin-card parade', () => {
+    const navigator = document.querySelector('section[aria-label="Explore your plan"]')
+    const workspace = document.querySelector('main[aria-label="Plan workspace"]')
+    const scenarioTrigger = document.querySelector('button[aria-controls="scenario-panel"]')
+    const toolsTrigger = document.querySelector('button[aria-controls="plan-tools-panel"]')
+
+    expect(workspace).not.toBeNull()
+    expect(navigator?.compareDocumentPosition(workspace!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+    expect(scenarioTrigger?.textContent).toContain('Adjust scenario')
+    expect(toolsTrigger?.textContent).toContain('Plan tools')
+    expect(document.querySelector('section[aria-label="Live scenario controls"]')).toBeNull()
+    expect(document.querySelector('section[aria-label="Profile library"]')).toBeNull()
+  })
+
+  it('moves focus into the Scenario utility when it opens', async () => {
+    const host = document.createElement('div')
+    document.body.replaceChildren(host)
+    const root = createRoot(host)
+    ;(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+
+    await act(async () => { root.render(createElement<AppProps>(App, { loadLiveData: false })) })
+    const trigger = document.querySelector<HTMLButtonElement>('button[aria-controls="scenario-panel"]')
+    expect(trigger).not.toBeNull()
+
+    await act(async () => { trigger?.click() })
+
+    expect(document.querySelector('section[aria-label="Live scenario controls"]')).not.toBeNull()
+    expect(document.activeElement?.id).toBe('scenario-heading')
+    await act(async () => { root.unmount() })
+  })
+
   it('keeps all five tabs readable in a horizontally scrollable narrow layout', () => {
     const tablist = document.querySelector('[role="tablist"]')
     const tabs = [...document.querySelectorAll('[role="tab"]')]
@@ -47,14 +96,29 @@ describe('App navigation', () => {
     expect(tabs.every(tab => tab.classList.contains('shrink-0'))).toBe(true)
   })
 
-  it('keeps the persisted withdrawal policy as a compact scenario control', () => {
-    const selector = document.querySelector('[role="radiogroup"][aria-label="Withdrawal policy"]')
-    const choices = selector?.querySelectorAll('[role="radio"]') ?? []
+  it('keeps the persisted withdrawal policy reachable through the named scenario utility', () => {
+    const trigger = document.querySelector('button[aria-controls="scenario-panel"]')
 
-    expect(choices).toHaveLength(2)
-    expect(selector?.textContent).toContain('Steady ARVA')
-    expect(selector?.textContent).toContain('BMRI-timed ARVA')
-    expect(document.body.textContent).toContain('Compare timing choices — historical evidence')
-    expect(document.body.textContent).not.toContain('What BMRI changed')
+    expect(trigger?.getAttribute('aria-expanded')).toBe('false')
+    expect(trigger?.textContent).toContain('Adjust scenario')
+  })
+
+  it('keeps the live Scenario entry point explicit while its detail is on demand', () => {
+    const trigger = document.querySelector('button[aria-controls="scenario-panel"]')
+
+    expect(trigger).not.toBeNull()
+    expect(trigger?.textContent).toContain('Adjust scenario')
+    expect(document.querySelector('section[aria-label="Live scenario controls"]')).toBeNull()
+  })
+
+  it('keeps comparison-heavy plan evidence available but closed by default', () => {
+    const html = renderToStaticMarkup(createElement(PlanEvidenceDisclosure, {
+      label: 'Show income-priority trade-offs',
+      description: 'Historical results and modelled illustrations are labelled separately inside.',
+    }, createElement('p', null, 'Detailed comparison')))
+
+    expect(html).toContain('Show income-priority trade-offs')
+    expect(html).toContain('Historical results and modelled illustrations are labelled separately inside.')
+    expect(html).toMatch(/<details(?![^>]*\bopen\b)[^>]*>/)
   })
 })

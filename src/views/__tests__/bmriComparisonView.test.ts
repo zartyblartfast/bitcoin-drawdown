@@ -38,6 +38,12 @@ describe('BmriComparison', () => {
     expect(html).not.toMatch(/Plain ARVA|ARVA \+ BMRI|best|better|safe|optimal|guarantee|winner/i)
   })
 
+  it('contains wide timing-comparison columns in a horizontal scroller', () => {
+    const html = renderToStaticMarkup(createElement(BmriComparison, { comparisons: [comparison] }))
+
+    expect(html).toMatch(/overflow-x-auto[^>]*>\s*<table[^>]*min-w-\[680px\]/)
+  })
+
   it('uses explicit thresholded conclusion categories', () => {
     expect(bmriConclusion({ lowestRolling12MonthAverageFiat: 50, cumulativeBtcWithdrawn: -0.05, finalBtcBalance: 0.05 })).toContain('trade-off')
     expect(bmriConclusion({ lowestRolling12MonthAverageFiat: 0, cumulativeBtcWithdrawn: 0, finalBtcBalance: 0 })).toContain('negligible change')

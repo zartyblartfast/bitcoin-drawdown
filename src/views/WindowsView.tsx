@@ -9,6 +9,13 @@ import { FanChart, YearlyPercentileTable } from './FanChart'
  * (b) that income valued at each month's projected path price (the growth
  * assumption, labelled as such, optional inflation deflation).
  */
+/** A plain-language first-month range that stays in BTC, the strategy's native unit. */
+export function rangeSummary(fan: ReturnType<typeof buildFanSeries>): string {
+  const first = fan[0]
+  if (!first || first.count === 0) return 'No comparable historical windows are available for this scenario.'
+  return `Across ${first.count} selected historical windows, the middle half of first-month income ranges from ${first.p25.toFixed(5)} to ${first.p75.toFixed(5)} BTC.`
+}
+
 export function WindowsView({ backtest, initiationDate, inflationPct }: {
   backtest: BacktestResult
   planningAge: number
@@ -33,9 +40,16 @@ export function WindowsView({ backtest, initiationDate, inflationPct }: {
     : incomePathFan
 
   return (
-    <div className="space-y-8">
-      {/* (a) BTC amounts — pure strategy */}
-      <section className="rounded-xl border border-border bg-card p-5 sm:p-6">
+    <div className="space-y-10">
+      <section className="rounded-2xl border border-border-strong bg-card p-6 shadow-lg shadow-black/10 sm:p-8" aria-label="Income range summary">
+        <p className="text-small font-semibold uppercase tracking-wide text-accent-soft">Income ranges</p>
+        <h2 className="mt-2 text-h1 text-slate-100">How much can monthly income vary?</h2>
+        <p className="mt-3 max-w-prose text-body text-slate-100">{rangeSummary(incomeBtcFan)}</p>
+        <p className="mt-2 max-w-prose text-body text-muted">Bitcoin is the strategy’s native unit. The dollar chart below is an assumption-labelled display of those BTC amounts; modelled tails are identified where observed history ends.</p>
+      </section>
+
+      {/* BTC amounts — primary evidence in the strategy's native unit. */}
+      <section className="rounded-2xl border border-border bg-card p-5 sm:p-6">
         <FanChart
           title="Monthly income in Bitcoin"
           subtitle="BTC outcomes across the selected historical windows; modelled tails are included where observations end."
@@ -62,26 +76,31 @@ export function WindowsView({ backtest, initiationDate, inflationPct }: {
         />
       </section>
 
-      {/* (b) $ at projected path price — growth assumption labelled */}
-      <section className="rounded-xl border border-border bg-card p-5 sm:p-6">
-        <div className="flex items-center gap-2 mb-1">
-          <h3 className="text-h2 text-slate-200">
-            What that could be worth in dollars {inflationAdjusted ? `(initiation-month buying power, using ${inflationPct}% inflation)` : '(future dollars)'}
-          </h3>
-          <Info caption="A growth assumption, not a forecast">
-            <p>
-              Each month's BTC income is valued at that window's rebased historical path price. Where observations
-              end before the plan does, the price continues using the fitted median power-law trend. That is a model
-              assumption, not a forecast; the BTC chart above avoids the dollar conversion. Log scale.
-            </p>
-            <p>When “initiation-month buying power” is on, later dollars are reduced by the assumed inflation rate from the drawdown start. This changes the display only, never the withdrawal calculation.</p>
-          </Info>
-          <label className="flex items-center gap-1 text-small text-muted cursor-pointer select-none">
-            <input type="checkbox" checked={inflationAdjusted} onChange={e => setInflationAdjusted(e.target.checked)}
-              className="accent-amber-500" />
-            Show in initiation-month buying power
-          </label>
-        </div>
+      {/* Dollar display — explicitly a price/inflation assumption, on demand. */}
+      <details aria-label="Dollar display" className="rounded-2xl border border-border bg-card p-5 sm:p-6">
+        <summary className="cursor-pointer text-body font-semibold text-accent-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
+          Show dollar display — price and inflation assumptions
+        </summary>
+        <p className="mt-2 text-small text-muted">BTC remains the primary evidence above. This optional display values it through a modelled price path and optional inflation adjustment.</p>
+        <div className="mt-5">
+          <div className="mb-3 flex flex-col items-start gap-2 sm:flex-row sm:items-center">
+            <h3 className="text-h2 text-slate-200">
+              What that could be worth in dollars {inflationAdjusted ? `(initiation-month buying power, using ${inflationPct}% inflation)` : '(future dollars)'}
+            </h3>
+            <Info caption="A growth assumption, not a forecast">
+              <p>
+                Each month's BTC income is valued at that window's rebased historical path price. Where observations
+                end before the plan does, the price continues using the fitted median power-law trend. That is a model
+                assumption, not a forecast; the BTC chart above avoids the dollar conversion. Log scale.
+              </p>
+              <p>When “initiation-month buying power” is on, later dollars are reduced by the assumed inflation rate from the drawdown start. This changes the display only, never the withdrawal calculation.</p>
+            </Info>
+            <label className="flex items-center gap-1 text-small text-muted cursor-pointer select-none">
+              <input type="checkbox" checked={inflationAdjusted} onChange={e => setInflationAdjusted(e.target.checked)}
+                className="accent-amber-500" />
+              Show in initiation-month buying power
+            </label>
+          </div>
         <FanChart
           title=""
           subtitle=""
@@ -97,7 +116,8 @@ export function WindowsView({ backtest, initiationDate, inflationPct }: {
           format={v => fmt$(v)}
           unit="$/mo"
         />
-      </section>
+        </div>
+      </details>
     </div>
   )
 }

@@ -51,6 +51,9 @@ export function PlanView({ plan, input, horizon, stress, monitoringPhase }: { pl
   // deliberately coarse — this sentence is orientation, not measurement.
   const start = stats.startingMonthlyIncome
   const headline = planHeadline(stress, start)
+  const primaryOutcome = stress && stress.sampleCount > 0
+    ? headline.primary.replace('Historically tested starting range: about ', '').replace(' a month', '')
+    : headline.primary
   const end = stats.finalYearMonthlyIncome
   const incomeChange = incomeChangeLabel(start, end)
   const shape = start > 0 && end > 0
@@ -92,37 +95,61 @@ export function PlanView({ plan, input, horizon, stress, monitoringPhase }: { pl
 
   return (
     <div className="space-y-10">
-      <div className="rounded-xl border border-accent/60 bg-accent/10 p-6">
-        <p className="text-h2 text-slate-100">{plannedHorizonLabel(horizon, input.planningAge)}</p>
-        <p className="text-body text-slate-100 mt-2">This is calendar arithmetic from your chosen start month to planning age — not a Bitcoin price forecast.</p>
-        {monitoringPhase.kind === 'monitoring_before_drawdown' && <p className="text-body text-accent-soft mt-2">Monitoring now. No withdrawal is planned yet; your Review tab records BTC facts.</p>}
-        {stress && stress.sampleCount > 0 && <div className="mt-4 border-t border-accent/30 pt-4"><p className="text-body font-semibold text-slate-100">Historical first-year withdrawal stress test</p><div className="grid gap-3 sm:grid-cols-3 mt-3"><Card label="Lower historical start" value={fmt$(stress.firstYearFiatMonthly.p25)} /><Card label="Typical historical start" value={fmt$(stress.firstYearFiatMonthly.median)} emphasis /><Card label="Higher historical start" value={fmt$(stress.firstYearFiatMonthly.p75)} /></div><p className="text-small text-slate-100 mt-3">Monthly average across {stress.sampleCount} comparable historical starts. This is a stress comparison, not a forecast of your future start price.</p></div>}
-      </div>
-      {/* ── Projection context, not a verdict on the planned start date. ── */}
-      <div className="rounded-xl border border-border-strong bg-card p-6 sm:p-8 shadow-lg shadow-black/10">
-        <div>
-          <p className="text-h1 text-slate-100 tabular-nums leading-snug">{headline.primary}</p>
-          <p className="text-body text-slate-100 mt-2 max-w-prose">{headline.supporting}</p>
-          <p className="text-body text-muted mt-2 max-w-prose">
-            Over the illustrated path your income {shape} — about {fmt$(end)} a month in the final year —
-            with {endPhrase}.
-          </p>
+      {/* The one primary answer: historical evidence precedes the modelled path. */}
+      <section className="rounded-2xl border border-border-strong bg-card p-6 shadow-lg shadow-black/10 sm:p-8" aria-label="Monthly withdrawal outcome">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-5 gap-y-2">
+          <p className="text-small font-semibold uppercase tracking-wide text-accent-soft">Historically tested starting range</p>
+          <p className="text-small text-muted">{plannedHorizonLabel(horizon, input.planningAge)}</p>
         </div>
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 mt-6">
-          <Card label="Monthly income, final year" value={fmt$(end)} emphasis />
-          <Card label="Income change, start → final" value={incomeChange} emphasis />
-          <Card label={`BTC left at age ${input.planningAge}`} value={finalBtc > 0.00000001 ? btc(finalBtc) : '—'}
-            title={input.retentionPct > 0 ? 'The retention floor: this much is never spent' : 'Designed to amortize to zero at the planning age'} emphasis />
-          <Card label="Stack lasts until"
-            value={depletionAge !== null ? `age ${depletionAge.toFixed(1)}` : `age ${input.planningAge}+`}
-            tone={stackTone} emphasis />
-        </div>
-      </div>
+        <p className="mt-1 text-small text-muted">Calendar arithmetic from your chosen start month to planning age — not a Bitcoin price forecast.</p>
+        {monitoringPhase.kind === 'monitoring_before_drawdown' && <p className="mt-2 text-small text-accent-soft">Monitoring now. No withdrawal is planned yet; your Review tab records BTC facts.</p>}
+        <p className="mt-2 text-display text-slate-100 tabular-nums leading-[1.05]">{primaryOutcome}{stress && stress.sampleCount > 0 && <span className="ml-3 text-h1 text-slate-200">a month</span>}</p>
+        <p className="mt-4 max-w-prose text-body text-slate-100">{headline.supporting}</p>
+        <p className="mt-2 max-w-prose text-body text-muted">
+          Over the illustrated path your income {shape} — about {fmt$(end)} a month in the final year —
+          with {endPhrase}.
+        </p>
+        <dl aria-label="Plan outcome facts" className="mt-7 grid gap-x-6 gap-y-5 border-t border-border pt-6 sm:grid-cols-2 lg:grid-cols-4">
+          <div>
+            <dt className="text-small text-muted">Monthly income, final year</dt>
+            <dd className="mt-1 text-h2 font-semibold tabular-nums text-slate-100">{fmt$(end)}</dd>
+          </div>
+          <div>
+            <dt className="text-small text-muted">Income change, start → final</dt>
+            <dd className="mt-1 text-h2 font-semibold tabular-nums text-slate-100">{incomeChange}</dd>
+          </div>
+          <div title={input.retentionPct > 0 ? 'The retention floor: this much is never spent' : 'Designed to amortize to zero at the planning age'}>
+            <dt className="text-small text-muted">BTC left at age {input.planningAge}</dt>
+            <dd className="mt-1 text-h2 font-semibold tabular-nums text-slate-100">{finalBtc > 0.00000001 ? btc(finalBtc) : '—'}</dd>
+          </div>
+          <div>
+            <dt className="text-small text-muted">Stack lasts until</dt>
+            <dd className={`mt-1 text-h2 font-semibold tabular-nums ${stackTone === 'success' ? 'text-success' : 'text-danger'}`}>{depletionAge !== null ? `age ${depletionAge.toFixed(1)}` : `age ${input.planningAge}+`}</dd>
+          </div>
+        </dl>
+      </section>
 
-      {/* ── The chart: evidence after the scenario-sensitive overview. ── */}
-      <div className="rounded-xl border border-border bg-card p-5 sm:p-6">
+      {/* ── The chart: broad visual evidence after the outcome summary. ── */}
+      <div className="rounded-2xl border border-border bg-card p-5 sm:p-6">
         <PlanChart stitched={stitched} smooth={smooth} initiationDate={input.initiationDate} spotPrice={plan.spotPrice} anchorMonth={plan.anchorMonth} pauseNote={pauseNote} methodNotes={methodNotes} />
       </div>
+
+      {stress && stress.sampleCount > 0 && (
+        <details className="rounded-xl border border-border bg-card-soft/50 p-5">
+          <summary className="cursor-pointer text-body font-semibold text-accent-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
+            Show historical start-range detail
+          </summary>
+          <div className="mt-4 border-t border-border pt-4">
+            <p className="text-body font-semibold text-slate-100">Historical first-year withdrawal stress test</p>
+            <div className="mt-3 grid gap-3 sm:grid-cols-3">
+              <Card label="Lower historical start" value={fmt$(stress.firstYearFiatMonthly.p25)} surface="quiet" />
+              <Card label="Typical historical start" value={fmt$(stress.firstYearFiatMonthly.median)} surface="quiet" />
+              <Card label="Higher historical start" value={fmt$(stress.firstYearFiatMonthly.p75)} surface="quiet" />
+            </div>
+            <p className="mt-3 text-small text-muted">Monthly average across {stress.sampleCount} comparable historical starts. This is a stress comparison, not a forecast of your future start price.</p>
+          </div>
+        </details>
+      )}
 
       {/* ── Tail collapse warning (conditional) ── */}
       {collapse && (

@@ -29,7 +29,10 @@ export function BmriComparison({ comparisons }: { comparisons: PolicyComparisonR
     <p className="text-body text-slate-200 mt-3">{bmriConclusion(comparison.deltas)}</p>
     {hasTail && <p className="text-small text-accent-soft mt-2">Observed-only and full-horizon results are separated below. Full-horizon figures include a modelled tail after the observed boundary.</p>}
     <ComparisonTable heading="Observed-only results" bmri={comparison.bmri.metrics.observed} neutral={comparison.neutralArva.metrics.observed} deltas={comparison.deltas.observed} />
-    <ComparisonTable heading="Full-horizon results" bmri={bmri} neutral={neutral} deltas={comparison.deltas} />
+    <details className="mt-5">
+      <summary className="cursor-pointer text-body font-semibold text-slate-100">Show full-horizon results{hasTail ? ' (includes modelled tail)' : ''}</summary>
+      <ComparisonTable heading="Full-horizon results" bmri={bmri} neutral={neutral} deltas={comparison.deltas} />
+    </details>
   </section>
 }
 
@@ -96,7 +99,8 @@ function ComparisonTable({
 }) {
   return <div className="mt-5">
     <h3 className="text-body font-semibold text-slate-100">{heading}</h3>
-    <table className="w-full min-w-[680px] mt-2 text-small tabular-nums">
+    <div className="overflow-x-auto">
+      <table className="w-full min-w-[680px] mt-2 text-small tabular-nums">
       <thead className="text-left text-muted border-b border-border"><tr><th className="py-2 pr-3">Measure</th><th className="py-2 pr-3">BMRI-timed ARVA</th><th className="py-2 pr-3">Steady ARVA</th><th className="py-2">Difference</th></tr></thead>
       <tbody>
         <Metric label="Lowest rolling 12-month income" bmri={formatFiat(bmri.lowestRolling12MonthAverageFiat)} neutral={formatFiat(neutral.lowestRolling12MonthAverageFiat)} delta={fmtDelta(deltas.lowestRolling12MonthAverageFiat, '$')} />
@@ -106,7 +110,8 @@ function ComparisonTable({
         <Metric label="Later deferred-BTC recovery" bmri={btc(bmri.recoveredDeferredBtc)} neutral={btc(neutral.recoveredDeferredBtc)} delta="Model bookkeeping" />
         <Metric label="Variability excluding pauses" bmri={formatVariability(bmri.incomeVariabilityCoefficient)} neutral={formatVariability(neutral.incomeVariabilityCoefficient)} delta="Non-zero months only" />
       </tbody>
-    </table>
+      </table>
+    </div>
   </div>
 }
 

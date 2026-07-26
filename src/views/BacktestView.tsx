@@ -5,8 +5,23 @@ import {
   detectTailCollapse, buildWindowSeries,
   type BacktestResult, type BacktestWindowResult,
 } from '../engine'
-import { Card, Info, fmt$, btc } from '../ui'
+import { Info, fmt$, btc } from '../ui'
+import { chartTickInterval } from './FanChart'
 import { WINDOW_COLORS, AXIS_TICK, AXIS_STROKE, GRID_PROPS, TOOLTIP_STYLE } from '../tokens'
+
+export function historicalTakeaway(result: {
+  matchingWindows: number
+  windows: Array<{ result: { summary: Pick<BacktestWindowResult['result']['summary'], 'survives' | 'depletionAgeFraction'> } }>
+}, planningAge: number): string {
+  if (result.matchingWindows === 0 || result.windows.length === 0) return 'No comparable historical windows are available for this scenario.'
+  const outcomes = result.windows.map(window => {
+    const summary = window.result.summary
+    if (summary.survives || summary.depletionAgeFraction === null) return 'lasted'
+    return summary.depletionAgeFraction >= planningAge - ON_TARGET_MARGIN_MONTHS / 12 ? 'on_target' : 'early'
+  })
+  const count = (outcome: string) => outcomes.filter(value => value === outcome).length
+  return `Across ${result.matchingWindows} comparable historical windows, ${count('lasted')} lasted to age ${planningAge}, ${count('on_target')} amortized near age ${planningAge}, and ${count('early')} exhausted earlier.`
+}
 
 export function BacktestView({ result, planningAge, initiationDate }: { result: BacktestResult; planningAge: number; initiationDate: string }) {
   const s = result.summary
@@ -14,28 +29,42 @@ export function BacktestView({ result, planningAge, initiationDate }: { result: 
   const collapse = tailCollapseSummary(result)
   const includesModelledTail = result.windows.some(window => window.result.rows.length > window.observedMonths)
   return (
-    <div className="space-y-8">
-      <div>
-        <h2 className="text-h2 text-slate-100">Historical checks</h2>
-        <p className="text-small text-muted mt-1">How this exact scenario behaved across comparable historical Bitcoin cycles.</p>
-        {includesModelledTail && <p className="text-small text-accent-soft mt-2">Full-plan cards and table continue beyond each window's observed history using the disclosed power-law price tail and carried BMRI. The trajectory chart stops at each window's own last observed month.</p>}
-      </div>
-      <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
-        <Card label="Avg monthly @ current price" value={fmt$(comparison.avg)} />
-        <Card label="Min monthly @ current price" value={fmt$(comparison.min)} />
-        <Card label="Max monthly @ current price" value={fmt$(comparison.max)} />
-        <Card label="Avg final BTC" value={btc(s.avgFinalBtc)} />
-        <Card label="Windows" value={String(result.matchingWindows)} />
-      </div>
+    <div className="space-y-10">
+      <section className="rounded-2xl border border-border-strong bg-card p-6 shadow-lg shadow-black/10 sm:p-8" aria-label="Historical backtest outcome">
+        <p className="text-small font-semibold uppercase tracking-wide text-accent-soft">Historical checks</p>
+        <h2 className="mt-2 text-h1 text-slate-100">What happened across comparable starts?</h2>
+        <p className="mt-3 max-w-prose text-body text-slate-100">{historicalTakeaway(result, planningAge)}</p>
+        <p className="mt-2 max-w-prose text-body text-muted">Each window replays its own historical start under this exact scenario. {includesModelledTail ? 'Plan-age classifications and full-plan summaries include the disclosed modelled tail after observed history ends.' : 'This scenario remains within observed history for the retained windows.'}</p>
+      </section>
 
-      {result.warnings.length > 0 && (
-        <details className="text-small text-muted">
-          <summary className="cursor-pointer hover:text-slate-200">Method notes ({result.warnings.length})</summary>
-          <div className="mt-2 space-y-1 bg-card rounded p-3 border border-border">
-            {result.warnings.map((w, i) => <div key={i}>⚠ {w}</div>)}
-          </div>
-        </details>
+      {result.windows.length > 0 && (
+        <section className="rounded-2xl border border-border bg-card p-5 sm:p-6">
+          <WindowTrajectoriesChart windows={result.windows} initiationDate={initiationDate} />
+        </section>
       )}
+
+      <dl className="grid gap-x-6 gap-y-5 border-y border-border py-6 sm:grid-cols-2 lg:grid-cols-5" aria-label="Historical summary facts">
+        <div>
+          <dt className="text-small text-muted">Average monthly at current price</dt>
+          <dd className="mt-1 text-h2 font-semibold tabular-nums text-slate-100">{fmt$(comparison.avg)}</dd>
+        </div>
+        <div>
+          <dt className="text-small text-muted">Lowest monthly at current price</dt>
+          <dd className="mt-1 text-h2 font-semibold tabular-nums text-slate-100">{fmt$(comparison.min)}</dd>
+        </div>
+        <div>
+          <dt className="text-small text-muted">Highest monthly at current price</dt>
+          <dd className="mt-1 text-h2 font-semibold tabular-nums text-slate-100">{fmt$(comparison.max)}</dd>
+        </div>
+        <div>
+          <dt className="text-small text-muted">Average final BTC</dt>
+          <dd className="mt-1 text-h2 font-semibold tabular-nums text-slate-100">{btc(s.avgFinalBtc)}</dd>
+        </div>
+        <div>
+          <dt className="text-small text-muted">Comparable windows</dt>
+          <dd className="mt-1 text-h2 font-semibold tabular-nums text-slate-100">{result.matchingWindows}</dd>
+        </div>
+      </dl>
 
       {collapse && (
         <div className="text-small bg-danger/10 border border-danger/40 rounded p-3 text-slate-200">
@@ -51,14 +80,11 @@ export function BacktestView({ result, planningAge, initiationDate }: { result: 
         </div>
       )}
 
-      {result.windows.length > 0 && (
-        <div className="rounded-xl border border-border bg-card p-5 sm:p-6">
-          <WindowTrajectoriesChart windows={result.windows} initiationDate={initiationDate} />
-        </div>
-      )}
-
-      <div className="rounded-xl border border-border bg-card p-5 sm:p-6 overflow-x-auto">
-        <table className="w-full text-small tabular-nums">
+      <details className="rounded-xl border border-border bg-card p-5 sm:p-6">
+        <summary className="cursor-pointer text-h2 text-slate-100">Show per-window outcomes ({result.windows.length})</summary>
+        <p className="mt-2 text-small text-muted">Full-plan rows use the disclosed modelled tail where a historical window ends; the trajectory chart above stops at observed history.</p>
+        <div className="mt-4 overflow-x-auto">
+          <table className="w-full min-w-[720px] text-small tabular-nums">
           <thead className="text-left text-muted border-b border-border">
             <tr>
               <th className="py-1 pr-2">Start</th>
@@ -86,8 +112,18 @@ export function BacktestView({ result, planningAge, initiationDate }: { result: 
             ))}
           </tbody>
         </table>
-      </div>
-    </div>
+        </div>
+        </details>
+
+        {result.warnings.length > 0 && (
+        <details className="text-small text-muted">
+        <summary className="cursor-pointer hover:text-slate-200">Method notes ({result.warnings.length})</summary>
+        <div className="mt-2 space-y-1 rounded border border-border bg-card p-3">
+          {result.warnings.map((w, i) => <div key={i}>⚠ {w}</div>)}
+        </div>
+        </details>
+        )}
+        </div>
   )
 }
 
@@ -216,7 +252,7 @@ function WindowTrajectoriesChart({ windows, initiationDate }: {
           <ComposedChart data={chartData} margin={{ top: 8, right: 16, bottom: 8, left: 12 }}>
             <CartesianGrid {...GRID_PROPS} />
             <XAxis dataKey="month" tickFormatter={tickYear} tick={AXIS_TICK}
-              interval={23} minTickGap={24} stroke={AXIS_STROKE} />
+              interval={chartTickInterval(chartData.length)} minTickGap={24} stroke={AXIS_STROKE} />
             <YAxis tickFormatter={v => fmt$(v as number)} tick={AXIS_TICK}
               width={84} stroke={AXIS_STROKE} />
             <Tooltip
