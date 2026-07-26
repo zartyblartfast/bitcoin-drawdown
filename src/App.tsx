@@ -289,10 +289,7 @@ export default function App({ loadLiveData = true }: AppProps = {}) {
               BMRI state: {backtest?.currentRegime?.replace('_', ' ') ?? 'unknown'} ({Math.round(bmriData.latest.liteIndex)}/100)
               <Info caption="Bitcoin Mean Reversion Index (BMRI)">
                 <p>
-                  A 0–100 measure of where Bitcoin sits versus its own history: low numbers mean historically cheap
-                  (deep value), high numbers mean historically stretched. The strategy reads it each month to scale
-                  your withdrawal — pausing or shrinking it when Bitcoin is weak, paying deferred amounts back when
-                  it recovers.
+                  This app uses independent BMRI-lite: a transparent 0–100 Coin Metrics-derived measure built from Bitcoin’s 200-day average, 1,400-day average, and realized-price relationship. It is not Full Checkonchain BMRI.
                 </p>
                 <p>“State” is the strategy’s plain-language reading of today’s BMRI, not a buy or sell instruction.</p>
               </Info>
@@ -504,7 +501,7 @@ export default function App({ loadLiveData = true }: AppProps = {}) {
 
         <footer className="mt-8 text-small text-muted border-t border-border pt-4">
           For modelling and education only. Not financial, investment, tax, or retirement advice.
-          No custody, no trading, no wallet access. BMRI from Checkonchain (public chart scrape).
+          No custody, no trading, no wallet access. Independent BMRI-lite from the Coin Metrics Community API; not Full Checkonchain BMRI.
         </footer>
       </div>
     </div>

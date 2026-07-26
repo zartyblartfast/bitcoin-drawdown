@@ -84,10 +84,23 @@ export async function getPrice(currency: Currency = 'USD'): Promise<PriceData> {
   }
 }
 
-/** Full BMRI (lite + full composite) from the bitcoin-card API. No cached fallback — failures throw. */
+/** Independent BMRI-lite from Coin Metrics via bitcoin-card. No cached fallback — failures throw. */
 export async function getMeanReversionIndex(): Promise<MeanReversionIndex> {
   try {
-    return await getJson<MeanReversionIndex>('/api/bmri-comparison')
+    const value = await getJson<unknown>('/api/bmri-lite/history')
+    if (!value || typeof value !== 'object') throw new Error('Independent BMRI-lite response is invalid')
+    const data = value as Record<string, unknown>
+    const source = data.source as Record<string, unknown> | undefined
+    const history = data.history
+    const latest = data.latest as Record<string, unknown> | undefined
+    if (source?.sourceQuality !== 'community-api-derived' || !Array.isArray(history) || history.length === 0 || data.historyLength !== history.length || !latest) {
+      throw new Error('Independent BMRI-lite response is invalid or inconsistent')
+    }
+    const finalPoint = history.at(-1) as Record<string, unknown>
+    if (latest.date !== finalPoint?.date || latest.liteIndex !== finalPoint?.liteIndex || data.dataDate !== finalPoint?.date || !Number.isFinite(finalPoint?.liteIndex)) {
+      throw new Error('Independent BMRI-lite response is invalid or inconsistent')
+    }
+    return data as unknown as MeanReversionIndex
   } catch (error) {
     throw liveDataUnavailable(error)
   }
