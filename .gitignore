@@ -37,3 +37,6 @@ coverage/
 # Misc
 *.log
 npm-debug.log*
+
+# Local agent plans, evidence, and QA artifacts
+.hermes/
