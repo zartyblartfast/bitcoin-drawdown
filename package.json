@@ -1,7 +1,7 @@
 {
   "name": "bitcoin-drawdown",
   "private": true,
-  "version": "0.1.0",
+  "version": "1.0.0",
   "type": "module",
   "description": "Bitcoin Drawdown — model flexible withdrawals from a Bitcoin holding during retirement. For modelling and education only.",
   "license": "MIT",

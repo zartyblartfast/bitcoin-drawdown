@@ -47,10 +47,10 @@ Generated screenshots and structured measurements are intentionally ignored unde
 
 | Command | Result |
 |---|---|
-| `npm test` | Pass — 43 files, 294 tests. |
+| `npm test` | Pass — 43 files, 295 tests. |
 | `npm run test:e2e` | Pass — 4 browser lifecycle scenarios. |
 | `npm run qa:viewport` | Pass — no console/page errors; all captured pages fit a 390px viewport. |
-| `npm run build` | Pass — Vite reports the pre-existing/non-blocking 730.79 kB uncompressed (209.82 kB gzip) main chunk warning. |
+| `npm run build` | Pass — Vite reports the known non-blocking 731.09 kB uncompressed (209.95 kB gzip) main chunk warning. |
 
 ## Known limitations
 

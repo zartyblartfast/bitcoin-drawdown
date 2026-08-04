@@ -33,6 +33,9 @@ Observed history and modelled tails are labelled separately. Historical replays 
 - `docs/ABOUT.md` is the canonical public explanation rendered by the app's **How It Works** view. Edit it rather than maintaining duplicate in-app explainer copy.
 - `docs/STRATEGY.md` is the technical ARVA and timing-policy design reference.
 - `docs/BMRI_SOURCE_MIGRATION.md` records the independent BMRI-lite cutover evidence and its reproducible validation commands.
+- `docs/RELEASE_QA_V1.md` records the completed live, desktop, and narrow-viewport acceptance checks.
+- `docs/RELEASE_V1.md` gives the Version 1 build, deployment, backup, endpoint-check, and rollback procedure.
+- `CHANGELOG.md` records the user-facing Version 1 changes.
 - `docs/discovery.md` is a dated, pre-implementation research record and is not current product documentation.
 
 ## Development
