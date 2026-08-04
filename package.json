@@ -12,14 +12,15 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:golden": "vitest run --update",
+    "test:e2e": "playwright test",
     "typecheck": "tsc -b --noEmit",
     "lint": "tsc -b --noEmit"
   },
   "dependencies": {
+    "lucide-react": "^0.454.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
-    "recharts": "^2.15.0",
-    "lucide-react": "^0.454.0"
+    "recharts": "^2.15.0"
   },
   "devDependencies": {
     "@types/react": "^18.3.12",
@@ -27,6 +28,7 @@
     "@vitejs/plugin-react": "^4.3.3",
     "autoprefixer": "^10.4.20",
     "happy-dom": "^15.11.6",
+    "playwright": "1.55.0",
     "postcss": "^8.4.49",
     "tailwindcss": "^3.4.15",
     "typescript": "^5.6.3",

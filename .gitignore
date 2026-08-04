@@ -33,6 +33,8 @@ desktop.ini
 
 # Testing
 coverage/
+test-results/
+playwright-report/
 
 # Misc
 *.log
