@@ -215,7 +215,7 @@ The result is a monthly recommendation in BTC, accompanied by its value at the c
 
 When the user records a fact for the month, the app freezes the recommendation, selected policy, revision, market context, and settings used at the time. What the user actually records is stored separately.
 
-The app has no client-side cached fallback after a required request fails. It presents an actionable error and withholds the live recommendation until the service responds successfully. A successful response is used as returned; the client does not independently verify its freshness.
+The app has no client-side cached fallback after a required request fails. It validates the returned source identity, timestamps, latest BMRI history point, and declared history length. A stale or inconsistent HTTP-success response produces the same actionable error and withholds the live recommendation.
 
 ---
 
@@ -317,7 +317,7 @@ Use the planner to explore, compare, document, and monitor a strategy, not as pr
 
 ## Methodology notes
 
-- Bitcoin price, BMRI, and history are requested through the app's data service. The client reports request failure but does not independently validate the freshness of a successful response.
+- Bitcoin price, BMRI, and history are requested through the app's data service. The client rejects HTTP-success responses when required timestamps, source metadata, or BMRI history consistency checks fail, or when spot/BMRI data exceed their separate freshness limits.
 - Dated observations returned by the service are reduced to the final available observation in each calendar month.
 - The ARVA baseline uses spendable BTC, an equivalent monthly budgeting rate, and whole months remaining. BTC is rounded to satoshi precision.
 - The selected policy is applied after the ARVA baseline: Steady ARVA uses 1.0×; BMRI-timed ARVA uses the bounded BMRI multiplier.

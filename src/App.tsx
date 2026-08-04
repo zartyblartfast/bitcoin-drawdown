@@ -9,7 +9,7 @@ import {
   runForwardPlan, runSecularStress, type ForwardPlanResult, type SecularStressResult,
 } from './engine'
 import { getMeanReversionIndex, getPrice } from './services/bitcoin-card'
-import type { MeanReversionIndex } from './services/bitcoin-card/types.js'
+import type { LiveMeanReversionIndex } from './services/bitcoin-card/types.js'
 import { NumField, DecimalField, TextField, IncomeShapeSelector, WithdrawalPolicySelector, Info, ProfileManager, fmt$ } from './ui'
 import { MonitoringStatus } from './ui/MonitoringStatus'
 import { PlanView } from './views/PlanView'
@@ -69,8 +69,9 @@ export default function App({ loadLiveData = true }: AppProps = {}) {
   const [configMessage, setConfigMessage] = useState<string | null>(null)
   const [resetOpen, setResetOpen] = useState(false)
   const importFileRef = useRef<HTMLInputElement>(null)
-  const [bmriData, setBmriData] = useState<MeanReversionIndex | null>(null)
+  const [bmriData, setBmriData] = useState<LiveMeanReversionIndex | null>(null)
   const [spotPrice, setSpotPrice] = useState<number | null>(null)
+  const [spotAsOf, setSpotAsOf] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [backtest, setBacktest] = useState<BacktestResult | null>(null)
@@ -108,10 +109,12 @@ export default function App({ loadLiveData = true }: AppProps = {}) {
     ]).then(([bmri, priceData]) => {
       setBmriData(bmri)
       setSpotPrice(priceData.price)
+      setSpotAsOf(priceData.fetchedAt)
     }).catch(e => {
       // Never leave outputs from an earlier successful fetch visible after a live-data failure.
       setBmriData(null)
       setSpotPrice(null)
+      setSpotAsOf(null)
       setBacktest(null)
       setBmriComparisons([])
       setBmriSensitivity([])
@@ -294,6 +297,9 @@ export default function App({ loadLiveData = true }: AppProps = {}) {
                 <p>“State” is the strategy’s plain-language reading of today’s BMRI, not a buy or sell instruction.</p>
               </Info>
             </span>
+          )}
+          {bmriData && spotAsOf && (
+            <span className="text-muted text-small">Data as of {bmriData.dataDate} (BMRI) · {new Date(spotAsOf).toLocaleString()} (spot)</span>
           )}
           <span className="text-muted">Phase: {phase.phase.replace('_', ' ')}</span>
         </div>

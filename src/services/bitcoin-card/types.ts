@@ -64,6 +64,14 @@ export interface MeanReversionIndex {
   fetchedAt: string
 }
 
+/** The API client's validated live-data contract; engine fixtures need not include these fields. */
+export interface LiveMeanReversionIndex extends MeanReversionIndex {
+  generatedAt: string
+  dataDate: string
+  historyStartDate: string
+  historyLength: number
+}
+
 export type BitcoinRiskBand =
   | 'deep_value' | 'value' | 'neutral' | 'elevated' | 'high' | 'extreme'
 
