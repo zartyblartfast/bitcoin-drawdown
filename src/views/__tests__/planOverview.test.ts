@@ -82,4 +82,16 @@ describe('plan overview evidence', () => {
     expect(html).toContain('aria-label="Plan outcome facts"')
     expect(html).not.toContain('grid gap-3 sm:grid-cols-2 lg:grid-cols-4')
   })
+
+  it('keeps modelled tail income out of the default outcome facts', () => {
+    const rows = Array.from({ length: 12 }, (_, month) => ({ actualFiat: 2_000 + month * 20, endBtc: 4 - month * 0.1 }))
+    const html = renderToStaticMarkup(createElement(PlanView, {
+      plan: { stats: { startingMonthlyIncome: 2_000, finalYearMonthlyIncome: 347_366, pauses: { seeds: 1, shareOfSeedsWithPause: 0, medianMonths: 0 } }, stitched: { rows, summary: { finalBtcBalance: 2.9, depletionAgeFraction: null } }, smooth: { rows }, spotPrice: 60_000, anchorMonth: '2026-07', warnings: [] } as never,
+      input: { btcBalance: 4, retentionPct: 0, planningAge: 92, initiationDate: '2026-07' } as never,
+      horizon: { startMonth: '2026-07', endMonth: '2027-06', months: 12 }, stress, monitoringPhase: { kind: 'drawdown', monthsSincePlannedStart: 0 },
+    }))
+    expect(html).not.toContain('Monthly income, final year')
+    expect(html).not.toContain('$347,366')
+    expect(html).toContain('modelled forward illustration')
+  })
 })

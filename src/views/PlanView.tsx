@@ -54,14 +54,6 @@ export function PlanView({ plan, input, horizon, stress, monitoringPhase }: { pl
   const primaryOutcome = stress && stress.sampleCount > 0
     ? headline.primary.replace('Historically tested starting range: about ', '').replace(' a month', '')
     : headline.primary
-  const end = stats.finalYearMonthlyIncome
-  const incomeChange = incomeChangeLabel(start, end)
-  const shape = start > 0 && end > 0
-    ? end >= start * 1.2 ? 'rises toward the later years'
-    : end <= start / 1.2 ? 'is higher at the start and tapers off'
-    : 'stays roughly level'
-    : end > start ? 'rises toward the later years' : 'tapers off toward the later years'
-
   const finalBtc = stitched.summary.finalBtcBalance
   const retentionBtc = input.btcBalance * (input.retentionPct / 100)
   const endPhrase = input.retentionPct > 0 && finalBtc <= retentionBtc * 1.001
@@ -106,17 +98,12 @@ export function PlanView({ plan, input, horizon, stress, monitoringPhase }: { pl
         <p className="mt-2 text-display text-slate-100 tabular-nums leading-[1.05]">{primaryOutcome}{stress && stress.sampleCount > 0 && <span className="ml-3 text-h1 text-slate-200">a month</span>}</p>
         <p className="mt-4 max-w-prose text-body text-slate-100">{headline.supporting}</p>
         <p className="mt-2 max-w-prose text-body text-muted">
-          Over the illustrated path your income {shape} — about {fmt$(end)} a month in the final year —
-          with {endPhrase}.
+          The chart below is a modelled forward illustration using projected path prices, not historical evidence. It shows one possible path alongside the historical starting range above.
         </p>
-        <dl aria-label="Plan outcome facts" className="mt-7 grid gap-x-6 gap-y-5 border-t border-border pt-6 sm:grid-cols-2 lg:grid-cols-4">
+        <dl aria-label="Plan outcome facts" className="mt-7 grid gap-x-6 gap-y-5 border-t border-border pt-6 sm:grid-cols-2">
           <div>
-            <dt className="text-small text-muted">Monthly income, final year</dt>
-            <dd className="mt-1 text-h2 font-semibold tabular-nums text-slate-100">{fmt$(end)}</dd>
-          </div>
-          <div>
-            <dt className="text-small text-muted">Income change, start → final</dt>
-            <dd className="mt-1 text-h2 font-semibold tabular-nums text-slate-100">{incomeChange}</dd>
+            <dt className="text-small text-muted">Plan-end BTC position</dt>
+            <dd className="mt-1 text-body font-semibold text-slate-100">{endPhrase}</dd>
           </div>
           <div title={input.retentionPct > 0 ? 'The retention floor: this much is never spent' : 'Designed to amortize to zero at the planning age'}>
             <dt className="text-small text-muted">BTC left at age {input.planningAge}</dt>
@@ -199,7 +186,7 @@ function PlanChart({ stitched, smooth, initiationDate, spotPrice, anchorMonth, p
     <div className="min-w-0">
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 mb-2">
         <h3 className="text-h2 text-slate-200">Your income and Bitcoin balance over the plan</h3>
-        <span className="text-small text-muted">income at that month's projected price (left, $) · balance (right, BTC)</span>
+        <span className="text-small text-muted">Modelled forward illustration — income at projected path price (left, $) · balance (right, BTC)</span>
       </div>
       {/* Dominant chart: ~1.4x the supporting charts' height. */}
       <div className="h-[28rem] w-full">
