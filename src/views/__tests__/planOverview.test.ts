@@ -1,7 +1,7 @@
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import { incomeChangeLabel, plannedHorizonLabel, stressSummaryText, planHeadline, PlanView } from '../PlanView'
+import { incomeChangeLabel, plannedHorizonLabel, stressSummaryText, planHeadline, planChartTickInterval, planChartAxisProps, PlanView } from '../PlanView'
 
 const stress = {
   sampleCount: 8,
@@ -18,6 +18,15 @@ describe('incomeChangeLabel', () => {
 
   it('does not invent a percentage when the starting income is zero', () => {
     expect(incomeChangeLabel(0, 4_500)).toBe('—')
+  })
+  it('uses fewer year labels on a narrow chart', () => {
+    expect(planChartTickInterval(390)).toBe(107)
+    expect(planChartTickInterval(1280)).toBe(23)
+  })
+
+  it('applies the narrow axis props to the rendered chart configuration', () => {
+    expect(planChartAxisProps(390)).toMatchObject({ interval: 107, angle: -35, textAnchor: 'end', height: 46 })
+    expect(planChartAxisProps(1280)).toMatchObject({ interval: 23, angle: 0, textAnchor: 'middle', height: 30 })
   })
 })
 

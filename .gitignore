@@ -42,3 +42,4 @@ npm-debug.log*
 
 # Local agent plans, evidence, and QA artifacts
 .hermes/
+.qa/

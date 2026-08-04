@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import {
   ResponsiveContainer, ComposedChart, Line, XAxis, YAxis, Tooltip, CartesianGrid,
 } from 'recharts'
@@ -32,8 +33,31 @@ export function planHeadline(stress: StartDateStressSummary | null, stitchedStar
   }
 }
 
+export function planChartTickInterval(viewportWidth: number): number {
+  return viewportWidth <= 480 ? 107 : 23
+}
+
+export function planChartAxisProps(viewportWidth: number) {
+  const narrow = viewportWidth <= 480
+  return {
+    interval: planChartTickInterval(viewportWidth),
+    angle: narrow ? -35 : 0,
+    textAnchor: narrow ? 'end' as const : 'middle' as const,
+    height: narrow ? 46 : 30,
+  }
+}
+
+function useViewportWidth(): number {
+  const [width, setWidth] = useState(() => typeof window === 'undefined' ? 1024 : window.innerWidth)
+  useEffect(() => {
+    const update = () => setWidth(window.innerWidth)
+    window.addEventListener('resize', update)
+    return () => window.removeEventListener('resize', update)
+  }, [])
+  return width
+}
+
 /**
- * PlanView — the forward "what do I get?" tab. One strong vertical rhythm:
  *   1. HERO — the headline answer (start income) + supporting shape sentence
  *      and the two decision cards (income ends, stack lasts).
  *   2. THE CHART — dominant visual, ~1.5x taller than supporting charts,
@@ -171,6 +195,8 @@ function PlanChart({ stitched, smooth, initiationDate, spotPrice, anchorMonth, p
   methodNotes: string[]
 }) {
   const [initY, initM] = initiationDate.split('-').map(Number)
+  const viewportWidth = useViewportWidth()
+  const chartAxis = planChartAxisProps(viewportWidth)
   const chartData = stitched.rows.map((r, i) => ({
     month: i,
     incomeStitched: Math.max(r.actualFiat, 0),
@@ -194,7 +220,8 @@ function PlanChart({ stitched, smooth, initiationDate, spotPrice, anchorMonth, p
           <ComposedChart data={chartData} margin={{ top: 8, right: 16, bottom: 8, left: 12 }}>
             <CartesianGrid {...GRID_PROPS} />
             <XAxis dataKey="month" tickFormatter={tickYear} tick={AXIS_TICK}
-              interval={23} minTickGap={24} stroke={AXIS_STROKE} />
+              interval={chartAxis.interval} minTickGap={24} stroke={AXIS_STROKE}
+              angle={chartAxis.angle} textAnchor={chartAxis.textAnchor} height={chartAxis.height} />
             <YAxis yAxisId="income" tickFormatter={v => fmt$(v as number)} tick={AXIS_TICK}
               width={84} stroke={AXIS_STROKE} />
             <YAxis yAxisId="balance" orientation="right" tickFormatter={v => (v as number).toFixed(2)}
