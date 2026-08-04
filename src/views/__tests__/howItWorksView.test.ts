@@ -48,12 +48,19 @@ describe('HowItWorksView', () => {
     expect(aboutMarkdown).not.toContain('the final monthly recommendation may differ after BMRI and deferred amounts are applied')
   })
 
-  it('renders the full document as accessible collapsible main sections', () => {
+  it('renders concise section summaries with all detail closed initially', () => {
     const html = renderToStaticMarkup(createElement(HowItWorksView))
 
     expect(html).toContain('How the Bitcoin Drawdown Planner works')
     expect((html.match(/<details/g) ?? [])).toHaveLength(6)
-    expect((html.match(/<details open=""/g) ?? [])).toHaveLength(1)
+    expect((html.match(/<details open=""/g) ?? [])).toHaveLength(0)
+    expect(html).toContain('Set up a Bitcoin withdrawal plan, compare choices, and keep separate saved plans for real use and experiments.')
+    expect(html).toContain('ARVA recalculates a BTC withdrawal as your balance and remaining time change; you can choose steady or BMRI-timed scheduling.')
+    expect(html).toContain('Historical replays test the rules against recorded conditions; forward paths are modelled illustrations, not forecasts.')
+    expect(html).toContain('Start monitoring only when the plan becomes real, then record actual withdrawals, additions, and balance reconciliations.')
+    expect(html).toContain('The tool makes assumptions and trade-offs visible, but cannot predict price, guarantee income, or replace personal advice.')
+    expect(html).toContain('Definitions, methodology notes, data boundaries, and the full disclaimer.')
+    expect(html).toContain('Read more')
     expect(html).toContain('Part One — What the app helps you do')
     expect(html).toContain('Reference material')
     expect(html).toContain('<table')

@@ -124,13 +124,22 @@ function renderMarkdown(markdown: string): ReactNode[] {
 
 const aboutDocument = splitAboutDocument(aboutMarkdown)
 
+const sectionSummaries: Record<string, string> = {
+  'Part One — What the app helps you do': 'Set up a Bitcoin withdrawal plan, compare choices, and keep separate saved plans for real use and experiments.',
+  'Part Two — How the drawdown strategy works': 'ARVA recalculates a BTC withdrawal as your balance and remaining time change; you can choose steady or BMRI-timed scheduling.',
+  'Part Three — How Bitcoin market information is used': 'Historical replays test the rules against recorded conditions; forward paths are modelled illustrations, not forecasts.',
+  'Part Four — Using the plan over time': 'Start monitoring only when the plan becomes real, then record actual withdrawals, additions, and balance reconciliations.',
+  'Part Five — Interpreting the results responsibly': 'The tool makes assumptions and trade-offs visible, but cannot predict price, guarantee income, or replace personal advice.',
+  'Reference material': 'Definitions, methodology notes, data boundaries, and the full disclaimer.',
+}
+
 /** State transition for a native-details accordion: one section, or none, is open. */
 export function nextExpandedSection(current: number | null, section: number, isOpen: boolean): number | null {
   return isOpen ? section : current === section ? null : current
 }
 
 export function HowItWorksView() {
-  const [expandedIndex, setExpandedIndex] = useState<number | null>(0)
+  const [expandedIndex, setExpandedIndex] = useState<number | null>(null)
   return (
     <article className="mx-auto w-full max-w-[96rem] space-y-7" aria-labelledby="how-it-works-title">
       <header className="rounded-xl border border-border bg-card p-6 sm:p-8">
@@ -147,8 +156,15 @@ export function HowItWorksView() {
             onToggle={event => setExpandedIndex(nextExpandedSection(expandedIndex, index, event.currentTarget.open))}
             className="group overflow-hidden rounded-xl border border-border bg-card"
           >
-            <summary className="cursor-pointer select-none px-6 py-5 text-h2 font-semibold text-slate-50 outline-none transition-colors hover:bg-card-soft focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent sm:px-8">
-              {section.title}
+            <summary className="cursor-pointer select-none px-6 py-5 outline-none transition-colors hover:bg-card-soft focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent sm:px-8">
+              <div className="flex items-start justify-between gap-5">
+                <div>
+                  <span className="block text-h2 font-semibold text-slate-50">{section.title}</span>
+                  <p className="mt-2 max-w-[72rem] text-body leading-relaxed text-slate-200">{sectionSummaries[section.title]}</p>
+                </div>
+                <span className="shrink-0 pt-1 text-body font-semibold text-accent-soft group-open:hidden" aria-hidden="true">Read more</span>
+                <span className="hidden shrink-0 pt-1 text-body font-semibold text-accent-soft group-open:inline" aria-hidden="true">Hide details</span>
+              </div>
             </summary>
             <div className="border-t border-border px-6 pb-8 pt-2 sm:px-8">
               {renderMarkdown(section.markdown)}
