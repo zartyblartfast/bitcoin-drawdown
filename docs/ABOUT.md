@@ -162,7 +162,7 @@ This is a transparent modelling choice, not a law of nature. Bitcoin can remain 
 
 ## BMRI and market-cycle conditions
 
-BMRI stands for Bitcoin Mean Reversion Index. It places current Bitcoin market conditions on a scale derived from price relative to long-run reference levels. The app uses the lite BMRI value supplied by the live data service.
+BMRI stands for Bitcoin Mean Reversion Index. It places current Bitcoin market conditions on a scale derived from price relative to long-run reference levels. The app uses an **independent BMRI-lite** value supplied by the live data service: a transparent Coin Metrics-derived measure, not Full Checkonchain BMRI. The exact source-migration comparison is recorded in `docs/BMRI_SOURCE_MIGRATION.md`.
 
 Under BMRI-timed ARVA, BMRI changes the timing of the ARVA baseline:
 

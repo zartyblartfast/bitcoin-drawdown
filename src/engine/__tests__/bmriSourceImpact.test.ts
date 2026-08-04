@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { alignBmriLiteHistoriesToMonthEnd, runBmriSourceImpact } from '../bmriSourceImpact.js'
+import { alignBmriLiteHistoriesToMonthEnd, compareBmriLiteSourceDrift, selectLatestCompleteAlignedMonths, runBmriSourceImpact } from '../bmriSourceImpact.js'
 import type { DrawdownInput } from '../types.js'
 
 const input: DrawdownInput = { preInitiationDate: '2026-01', ageAtPreInitiation: 65, initiationDate: '2026-01', planningAge: 66, btcBalance: 1, retentionPct: 0, planningDiscountPct: 0 }
@@ -45,5 +45,53 @@ describe('runBmriSourceImpact', () => {
       [{ date: '2024-01-31', price: 41_000, liteIndex: 21 }],
       [{ date: '2024-02-29', price: 42_100, liteIndex: 63 }],
     )).toThrow(/no exact shared daily observations/i)
+  })
+
+  it('excludes the capture month so the controlled policy run contains complete months only', () => {
+    const selected = selectLatestCompleteAlignedMonths({
+      dates: ['2026-05-31', '2026-06-30', '2026-07-31', '2026-08-03'],
+      prices: [1, 2, 3, 4],
+      incumbentLiteIndexes: [10, 20, 30, 40],
+      independentLiteIndexes: [11, 21, 31, 41],
+      excludedIndependentDays: 0,
+      excludedIncumbentDays: 0,
+    }, '2026-08-04T15:48:35.875Z', 3)
+
+    expect(selected).toEqual({
+      dates: ['2026-05-31', '2026-06-30', '2026-07-31'],
+      prices: [1, 2, 3],
+      incumbentLiteIndexes: [10, 20, 30],
+      independentLiteIndexes: [11, 21, 31],
+      excludedInProgressMonth: '2026-08',
+    })
+  })
+
+  it('reports source drift and threshold agreement using exact shared dates only', () => {
+    const drift = compareBmriLiteSourceDrift(
+      [
+        { date: '2024-01-01', price: 40_000, liteIndex: 10 },
+        { date: '2024-01-02', price: 41_000, liteIndex: 50 },
+        { date: '2024-01-03', price: 42_000, liteIndex: 80 },
+      ],
+      [
+        { date: '2024-01-02', price: 40_500, liteIndex: 40 },
+        { date: '2024-01-03', price: 41_500, liteIndex: 70 },
+        { date: '2024-01-04', price: 42_500, liteIndex: 90 },
+      ],
+      [35, 75],
+    )
+
+    expect(drift).toEqual({
+      overlapDays: 2,
+      excludedIndependentDays: 1,
+      excludedIncumbentDays: 1,
+      meanAbsoluteDifference: 10,
+      medianAbsoluteDifference: 10,
+      p95AbsoluteDifference: 10,
+      maxAbsoluteDifference: 10,
+      correlation: 1,
+      currentDifference: 10,
+      thresholdAgreement: { agreements: 3, comparisons: 4, rate: 0.75 },
+    })
   })
 })

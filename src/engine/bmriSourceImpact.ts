@@ -41,6 +41,82 @@ export interface AlignedBmriLiteMonths {
   excludedIndependentDays: number
 }
 
+/** Source-level drift over exact shared daily observations. Kept separate from the policy-impact run. */
+export interface BmriLiteSourceDrift {
+  overlapDays: number
+  excludedIndependentDays: number
+  excludedIncumbentDays: number
+  meanAbsoluteDifference: number
+  medianAbsoluteDifference: number
+  p95AbsoluteDifference: number
+  maxAbsoluteDifference: number
+  correlation: number | null
+  currentDifference: number
+  thresholdAgreement: { agreements: number; comparisons: number; rate: number }
+}
+
+export interface CompleteBmriLiteMonths {
+  dates: string[]
+  prices: number[]
+  incumbentLiteIndexes: number[]
+  independentLiteIndexes: number[]
+  excludedInProgressMonth: string | null
+}
+
+function quantile(values: number[], q: number): number {
+  const sorted = [...values].sort((left, right) => left - right)
+  return sorted[Math.max(0, Math.ceil(sorted.length * q) - 1)]!
+}
+
+function correlation(left: number[], right: number[]): number | null {
+  if (left.length < 2) return null
+  const meanLeft = left.reduce((sum, value) => sum + value, 0) / left.length
+  const meanRight = right.reduce((sum, value) => sum + value, 0) / right.length
+  const numerator = left.reduce((sum, value, index) => sum + (value - meanLeft) * (right[index]! - meanRight), 0)
+  const leftVariance = left.reduce((sum, value) => sum + (value - meanLeft) ** 2, 0)
+  const rightVariance = right.reduce((sum, value) => sum + (value - meanRight) ** 2, 0)
+  return leftVariance === 0 || rightVariance === 0 ? null : numerator / Math.sqrt(leftVariance * rightVariance)
+}
+
+/**
+ * Reports source drift without running the withdrawal policy. It only intersects
+ * exact shared days; unshared observations are counted rather than padded.
+ */
+export function compareBmriLiteSourceDrift(
+  independent: DatedBmriLitePoint[],
+  incumbent: DatedBmriLitePoint[],
+  thresholds: number[],
+): BmriLiteSourceDrift {
+  const incumbentByDate = new Map(incumbent.map(point => [point.date, point.liteIndex]))
+  const overlap = independent
+    .filter(point => incumbentByDate.has(point.date))
+    .map(point => ({ date: point.date, independent: point.liteIndex, incumbent: incumbentByDate.get(point.date)! }))
+    .sort((left, right) => left.date.localeCompare(right.date))
+  if (!overlap.length) throw new Error('BMRI-lite histories have no exact shared daily observations')
+
+  const differences = overlap.map(point => Math.abs(point.independent - point.incumbent))
+  let agreements = 0
+  for (const threshold of thresholds) {
+    for (const point of overlap) {
+      if ((point.independent >= threshold) === (point.incumbent >= threshold)) agreements++
+    }
+  }
+  const comparisons = overlap.length * thresholds.length
+  const latest = overlap.at(-1)!
+  return {
+    overlapDays: overlap.length,
+    excludedIndependentDays: independent.length - overlap.length,
+    excludedIncumbentDays: incumbent.length - overlap.length,
+    meanAbsoluteDifference: differences.reduce((sum, value) => sum + value, 0) / differences.length,
+    medianAbsoluteDifference: quantile(differences, 0.5),
+    p95AbsoluteDifference: quantile(differences, 0.95),
+    maxAbsoluteDifference: Math.max(...differences),
+    correlation: correlation(overlap.map(point => point.independent), overlap.map(point => point.incumbent)),
+    currentDifference: latest.independent - latest.incumbent,
+    thresholdAgreement: { agreements, comparisons, rate: comparisons ? agreements / comparisons : 1 },
+  }
+}
+
 /**
  * Matches exact shared daily observations first, then takes the last shared day
  * of each calendar month. This prevents two differently dated month-end values
@@ -67,6 +143,28 @@ export function alignBmriLiteHistoriesToMonthEnd(
     independentLiteIndexes: monthly.map(point => point.independent.liteIndex),
     excludedIncumbentDays: incumbent.length - shared.length,
     excludedIndependentDays: independent.length - shared.length,
+  }
+}
+
+/** Selects the latest complete calendar months; the capture's calendar month is never treated as complete. */
+export function selectLatestCompleteAlignedMonths(
+  aligned: AlignedBmriLiteMonths,
+  capturedAt: string,
+  months: number,
+): CompleteBmriLiteMonths {
+  if (!/^\d{4}-\d{2}/.test(capturedAt)) throw new Error('BMRI source capture timestamp must begin with YYYY-MM')
+  if (!Number.isInteger(months) || months < 1) throw new Error('BMRI source month count must be a positive integer')
+  const captureMonth = capturedAt.slice(0, 7)
+  const completeCount = aligned.dates.findIndex(date => date.slice(0, 7) >= captureMonth)
+  const available = completeCount === -1 ? aligned.dates.length : completeCount
+  if (available < months) throw new Error(`Need ${months} complete aligned observed months; found ${available}`)
+  const start = available - months
+  return {
+    dates: aligned.dates.slice(start, available),
+    prices: aligned.prices.slice(start, available),
+    incumbentLiteIndexes: aligned.incumbentLiteIndexes.slice(start, available),
+    independentLiteIndexes: aligned.independentLiteIndexes.slice(start, available),
+    excludedInProgressMonth: aligned.dates.some(date => date.slice(0, 7) === captureMonth) ? captureMonth : null,
   }
 }
 
