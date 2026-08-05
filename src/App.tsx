@@ -249,9 +249,15 @@ export default function App({ loadLiveData = true }: AppProps = {}) {
     const duplicate = duplicateProfile(planBundle.metadata.id, { id, name: `${planBundle.metadata.name} copy`, createdAt: now })
     if (duplicate) openProfile(duplicate.metadata.id)
   }
-  const renameActiveProfile = () => {
-    const name = window.prompt('Profile name', planBundle.metadata.name)
-    if (name?.trim()) setPlanBundle(prev => ({ ...prev, metadata: { ...prev.metadata, name: name.trim() } }))
+  const renameProfile = (id: string) => {
+    const profile = loadProfile(id)
+    if (!profile) { setConfigMessage('Could not find that saved plan.'); return }
+    const name = window.prompt('Plan name', profile.metadata.name)
+    if (!name?.trim()) return
+    const renamed = { ...profile, metadata: { ...profile.metadata, name: name.trim() } }
+    if (!saveProfile(renamed)) { setConfigMessage('Could not rename that saved plan.'); return }
+    if (id === planBundle.metadata.id) setPlanBundle(renamed)
+    setConfigMessage(`Renamed plan to ${name.trim()}.`)
   }
   const removeProfile = (id: string) => {
     if (id === planBundle.metadata.id) { setConfigMessage('Open another profile before deleting this one.'); return }
@@ -354,7 +360,7 @@ export default function App({ loadLiveData = true }: AppProps = {}) {
           onOpen={openProfile}
           onNew={createFreshProfile}
           onDuplicate={duplicateActiveProfile}
-          onRename={renameActiveProfile}
+          onRename={renameProfile}
           onExport={handleExport}
           onImport={() => importFileRef.current?.click()}
           onDelete={removeProfile}

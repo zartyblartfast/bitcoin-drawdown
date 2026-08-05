@@ -59,6 +59,44 @@ test('plan-view tabs support keyboard selection and focus transfer', async ({ pa
   await expect(tabs.nth(0)).toHaveAttribute('aria-selected', 'true')
 })
 
+test('saved plans can be renamed directly and show an update time', async ({ page }) => {
+  await mockFreshLiveData(page)
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Your plans' }).click()
+  page.once('dialog', dialog => dialog.accept('Taxable Bitcoin plan'))
+  await page.getByRole('button', { name: 'Rename My Bitcoin drawdown plan' }).click()
+  await expect(page.getByRole('status')).toContainText('Renamed plan to Taxable Bitcoin plan.')
+  await expect(page.getByRole('button', { name: /Taxable Bitcoin plan.*Current plan/ })).toBeVisible()
+  await expect(page.getByText(/Updated \d{2} \w{3} \d{4}, \d{2}:\d{2}/)).toBeVisible()
+})
+
+test('renaming an inactive plan persists without changing the active plan', async ({ page }) => {
+  await mockFreshLiveData(page)
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Your plans' }).click()
+  await page.getByRole('button', { name: 'New plan' }).click()
+  const renameButtons = page.getByRole('button', { name: 'Rename My Bitcoin drawdown plan' })
+  await expect(renameButtons).toHaveCount(2)
+  const activeIdBeforeRename = await page.evaluate(() => JSON.parse(localStorage.getItem('bitcoin-drawdown:profile-library') ?? '{}').activeProfileId)
+  page.once('dialog', dialog => dialog.accept('Original scenario'))
+  await renameButtons.nth(0).click()
+  await expect(page.getByRole('status')).toContainText('Renamed plan to Original scenario.')
+  await expect(page.getByRole('button', { name: /My Bitcoin drawdown plan.*Current plan/ })).toBeVisible()
+  await expect(page.getByRole('listitem').filter({ hasText: 'Original scenario' }).getByRole('button').first()).toBeVisible()
+
+  const afterRename = await page.evaluate(() => JSON.parse(localStorage.getItem('bitcoin-drawdown:profile-library') ?? '{}'))
+  expect(afterRename.activeProfileId).toBe(activeIdBeforeRename)
+  expect(afterRename.profiles).toHaveLength(2)
+  expect(afterRename.profiles.find(profile => profile.name === 'Original scenario')?.id).not.toBe(activeIdBeforeRename)
+
+  await page.reload()
+  const activeIdAfterReload = await page.evaluate(() => JSON.parse(localStorage.getItem('bitcoin-drawdown:profile-library') ?? '{}').activeProfileId)
+  expect(activeIdAfterReload).toBe(activeIdBeforeRename)
+  await page.getByRole('button', { name: 'Your plans' }).click()
+  await expect(page.getByRole('button', { name: /My Bitcoin drawdown plan.*Current plan/ })).toBeVisible()
+  await expect(page.getByRole('listitem').filter({ hasText: 'Original scenario' }).getByRole('button').first()).toBeVisible()
+})
+
 test('exported browser-local profile imports as a complete separate profile', async ({ page, browser }) => {
   await mockFreshLiveData(page)
   await page.goto('/')

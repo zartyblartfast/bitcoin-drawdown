@@ -1,7 +1,7 @@
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import { ProfileManager } from '../ProfileManager'
+import { ProfileManager, formatProfileTimestamp } from '../ProfileManager'
 
 const props = {
   activeProfileId: 'plan-a',
@@ -14,11 +14,17 @@ const props = {
 }
 
 describe('ProfileManager', () => {
+  it('formats plan timestamps with both date and 24-hour time', () => {
+    expect(formatProfileTimestamp('2026-07-24T00:00:00.000Z')).toBe('24 Jul 2026, 00:00')
+  })
+
   it('leads with saved plans and only the everyday actions', () => {
     const html = renderToStaticMarkup(createElement(ProfileManager, props))
 
     expect(html).toContain('Current plan:')
     expect(html).toContain('Retirement plan')
+    expect(html).toContain('aria-label="Rename Retirement plan"')
+    expect(html).toContain('Updated 24 Jul 2026, 00:00')
     expect(html).toContain('Select a saved plan to open it')
     for (const label of ['New plan', 'Backup / restore', 'More actions']) expect(html).toContain(label)
     for (const removedLabel of ['>Open<', '>Reset<', '>Export<', '>Import<']) expect(html).not.toContain(removedLabel)
@@ -32,11 +38,12 @@ describe('ProfileManager', () => {
     expect(html).toContain('opens the restored plan')
   })
 
-  it('keeps duplicate and rename in more actions, and delete on inactive saved plans', () => {
+  it('keeps duplication in more actions, while every saved plan has one direct rename control', () => {
     const html = renderToStaticMarkup(createElement(ProfileManager, { ...props, initialMoreOpen: true }))
 
-    expect(html).toContain('Duplicate plan')
-    expect(html).toContain('Rename plan')
+    expect(html).toContain('Duplicate current plan')
+    expect(html).not.toContain('Rename current plan')
+    expect((html.match(/aria-label="Rename /g) ?? []).length).toBe(2)
     expect(html).toContain('aria-label="Delete Backup copy"')
   })
 })
