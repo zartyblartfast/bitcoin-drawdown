@@ -35,6 +35,10 @@ export function chartTickInterval(monthCount: number): number {
   return monthCount > 120 ? 47 : 23
 }
 
+export function fanYAxisWidthForLabels(labels: string[]): number {
+  return Math.max(84, Math.min(140, Math.max(0, ...labels.map(label => label.length * 8 + 12))))
+}
+
 export function FanChart({ title, subtitle, data, format, unit, initiationDate, info, logScale }: FanChartProps) {
   // Label every ~2 years with the calendar year derived from initiation.
   const [initY, initM] = initiationDate.split('-').map(Number)
@@ -49,6 +53,9 @@ export function FanChart({ title, subtitle, data, format, unit, initiationDate, 
   const yFormat = logScale
     ? (v: number) => format(Math.pow(10, v))
     : format
+  const yAxisWidth = fanYAxisWidthForLabels(chartData.flatMap(point =>
+    [point.p10, point.p25, point.p50, point.p75, point.p90, point.mean].map(yFormat),
+  ))
   return (
     <div>
       {title && (
@@ -64,7 +71,7 @@ export function FanChart({ title, subtitle, data, format, unit, initiationDate, 
             <XAxis dataKey="month" tickFormatter={tickYear} tick={AXIS_TICK}
               interval={chartTickInterval(chartData.length)} minTickGap={24} stroke={AXIS_STROKE} />
             <YAxis tickFormatter={v => yFormat(v as number)} tick={AXIS_TICK}
-              width={84} stroke={AXIS_STROKE} />
+              width={yAxisWidth} stroke={AXIS_STROKE} />
             <Tooltip
               content={<FanTooltip format={format} unit={unit} tickYear={tickYear} logScale={logScale} />}
             />
