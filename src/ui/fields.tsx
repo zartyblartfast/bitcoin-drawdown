@@ -9,6 +9,11 @@ import { useState, useEffect, type ReactNode } from 'react'
 const INPUT_CLASS =
   'w-full bg-card-soft border border-border rounded-lg px-3 py-2 text-body tabular-nums focus:outline-none focus:border-accent focus:ring-1 focus:ring-accent/30'
 
+export function syncNumericDraft(draft: string, value: number): string {
+  const parsed = Number(draft)
+  return draft.trim() === '' || !Number.isFinite(parsed) || parsed !== value ? String(value) : draft
+}
+
 export function NumField({ label, labelAccessory, value, onChange }: {
   label: string
   /** Optional compact control aligned with the label, such as contextual help. */
@@ -16,10 +21,25 @@ export function NumField({ label, labelAccessory, value, onChange }: {
   value: number
   onChange: (v: number) => void
 }) {
+  const [draft, setDraft] = useState(String(value))
+  useEffect(() => {
+    setDraft(prev => syncNumericDraft(prev, value))
+  }, [value])
   return (
     <label className="flex flex-col gap-1.5 min-w-0">
       <span className="inline-flex items-center gap-1.5 text-small font-medium text-slate-100">{label}{labelAccessory}</span>
-      <input type="number" value={value} onChange={e => onChange(Number(e.target.value))}
+      <input
+        type="number"
+        value={draft}
+        onChange={e => {
+          const raw = e.target.value
+          setDraft(raw)
+          const parsed = Number(raw)
+          if (raw.trim() !== '' && Number.isFinite(parsed)) onChange(parsed)
+        }}
+        onBlur={() => {
+          if (draft.trim() === '' || !Number.isFinite(Number(draft))) setDraft(String(value))
+        }}
         className={INPUT_CLASS} />
     </label>
   )
@@ -38,7 +58,7 @@ export function DecimalField({ label, value, onChange }: { label: string; value:
   // clobbering in-progress typing like "4." (parses to 4 === value → untouched),
   // while a genuine external change (draft "9", incoming 4.2) is picked up.
   useEffect(() => {
-    setDraft(prev => (Number(prev) !== value ? String(value) : prev))
+    setDraft(prev => syncNumericDraft(prev, value))
   }, [value])
   return (
     <label className="flex flex-col gap-1.5 min-w-0">

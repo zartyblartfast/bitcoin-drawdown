@@ -59,6 +59,20 @@ test('plan-view tabs support keyboard selection and focus transfer', async ({ pa
   await expect(tabs.nth(0)).toHaveAttribute('aria-selected', 'true')
 })
 
+test('scenario number fields can be cleared and retyped without selecting the existing value', async ({ page }) => {
+  await mockFreshLiveData(page)
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Adjust scenario' }).click()
+  const ageThen = page.getByLabel('Age then')
+  await ageThen.focus()
+  await page.keyboard.press('End')
+  await page.keyboard.press('Backspace')
+  await page.keyboard.press('Backspace')
+  await expect(ageThen).toHaveValue('')
+  await ageThen.pressSequentially('67')
+  await expect(ageThen).toHaveValue('67')
+})
+
 test('saved plans can be renamed directly and show an update time', async ({ page }) => {
   await mockFreshLiveData(page)
   await page.goto('/')
