@@ -66,9 +66,9 @@ describe('App navigation', () => {
     expect(workspace).not.toBeNull()
     expect(navigator?.compareDocumentPosition(workspace!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
     expect(scenarioTrigger?.textContent).toContain('Adjust scenario')
-    expect(toolsTrigger?.textContent).toContain('Plan tools')
+    expect(toolsTrigger?.textContent).toContain('Your plans')
     expect(document.querySelector('section[aria-label="Live scenario controls"]')).toBeNull()
-    expect(document.querySelector('section[aria-label="Profile library"]')).toBeNull()
+    expect(document.querySelector('section[aria-label="Saved plan library"]')).toBeNull()
   })
 
   it('moves focus into the Scenario utility when it opens', async () => {

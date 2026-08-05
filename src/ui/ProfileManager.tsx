@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import type { ProfileSummary } from '../engine'
 
 interface ProfileManagerProps {
@@ -11,46 +12,47 @@ interface ProfileManagerProps {
   onExport: () => void
   onImport: () => void
   onDelete: (id: string) => void
-  resetOpen?: boolean
-  onResetRequest?: () => void
-  onResetAnyway?: () => void
-  onCancelReset?: () => void
+  initialBackupOpen?: boolean
+  initialMoreOpen?: boolean
 }
 
-const actionClass = 'px-2 py-1 text-small rounded border border-border text-slate-100 hover:border-accent hover:text-accent transition-colors'
+const actionClass = 'px-3 py-2 text-small rounded border border-border text-slate-100 hover:border-accent hover:text-accent transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent'
 
-export function ProfileManager({ activeProfileId, profiles, reviewEventCounts, onOpen, onNew, onDuplicate, onRename, onExport, onImport, onDelete, resetOpen = false, onResetRequest, onResetAnyway, onCancelReset }: ProfileManagerProps) {
+export function ProfileManager({ activeProfileId, profiles, reviewEventCounts, onOpen, onNew, onDuplicate, onRename, onExport, onImport, onDelete, initialBackupOpen = false, initialMoreOpen = false }: ProfileManagerProps) {
   const active = profiles.find(profile => profile.id === activeProfileId)
-  return <section className="mb-5 rounded-lg border border-border-strong bg-black/15 p-4" aria-label="Profile library">
+  const [backupOpen, setBackupOpen] = useState(initialBackupOpen)
+  const [moreOpen, setMoreOpen] = useState(initialMoreOpen)
+
+  return <section className="mb-5 rounded-lg border border-border-strong bg-black/15 p-4" aria-label="Saved plan library">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div>
-        <p className="text-small text-muted">Active profile</p>
-        <p className="text-body font-semibold text-slate-100">{active?.name ?? 'No active profile'}</p>
+        <p className="text-body font-semibold text-slate-100">Current plan: {active?.name ?? 'No active plan'}</p>
       </div>
       <div className="flex flex-wrap gap-2">
-        <button className={actionClass} onClick={onNew}>New</button>
-        <button className={`${actionClass} hover:border-danger hover:text-danger`} onClick={onResetRequest}>Reset</button>
-        <button className={actionClass} onClick={() => active && onOpen(active.id)}>Open</button>
-        <button className={actionClass} onClick={onDuplicate}>Duplicate</button>
-        <button className={actionClass} onClick={onRename}>Rename</button>
-        <button className={actionClass} onClick={onExport}>Export</button>
-        <button className={actionClass} onClick={onImport}>Import</button>
-        <button className={`${actionClass} hover:border-danger hover:text-danger`} onClick={() => active && onDelete(active.id)}>Delete</button>
+        <button className={actionClass} onClick={onNew}>New plan</button>
+        <button aria-expanded={backupOpen} aria-controls="backup-restore-panel" className={actionClass} onClick={() => setBackupOpen(open => !open)}>Backup / restore</button>
+        <button aria-expanded={moreOpen} aria-controls="plan-more-actions" className={actionClass} onClick={() => setMoreOpen(open => !open)}>More actions</button>
       </div>
     </div>
-    <p className="mt-3 text-small text-muted">Profiles live in this browser. Export to move one to another browser/device.</p>
-    {resetOpen && <div className="mt-3 rounded border border-danger/60 bg-danger/10 p-3" role="alert">
-      <p className="text-body text-slate-100">Create a fresh profile? Your current profile stays saved.</p>
-      <div className="mt-2 flex flex-wrap gap-2">
-        <button className={actionClass} onClick={onExport}>Export current profile</button>
-        <button className={`${actionClass} hover:border-danger hover:text-danger`} onClick={onResetAnyway}>Reset anyway</button>
-        <button className={actionClass} onClick={onCancelReset}>Cancel</button>
+
+    {backupOpen && <div id="backup-restore-panel" className="mt-3 rounded border border-border bg-card-soft/60 p-3">
+      <p className="text-small text-slate-200">Download a complete backup for another browser or device. Restore adds a separate copy and opens the restored plan, so your current plan stays saved.</p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <button className={actionClass} onClick={onExport}>Download backup</button>
+        <button className={actionClass} onClick={onImport}>Restore backup</button>
       </div>
     </div>}
-    <ul className="mt-3 grid gap-2 sm:grid-cols-2" aria-label="Saved profiles">
+
+    {moreOpen && <div id="plan-more-actions" className="mt-3 flex flex-wrap gap-2 rounded border border-border bg-card-soft/60 p-3">
+      <button className={actionClass} onClick={onDuplicate}>Duplicate plan</button>
+      <button className={actionClass} onClick={onRename}>Rename plan</button>
+    </div>}
+
+    <p className="mt-3 text-small text-muted">Select a saved plan to open it. Plans live in this browser unless you download a backup.</p>
+    <ul className="mt-3 grid gap-2 sm:grid-cols-2" aria-label="Saved plans">
       {profiles.map(profile => <li key={profile.id} className="flex gap-2">
         <button onClick={() => onOpen(profile.id)} className={`flex-1 rounded border p-3 text-left ${profile.id === activeProfileId ? 'border-accent bg-accent/10' : 'border-border hover:border-accent'}`}>
-          <span className="block text-body font-medium text-slate-100">{profile.name}{profile.id === activeProfileId ? ' · Active profile' : ''}</span>
+          <span className="block text-body font-medium text-slate-100">{profile.name}{profile.id === activeProfileId ? ' · Current plan' : ''}</span>
           <span className="block text-small text-muted">Updated {new Date(profile.updatedAt).toLocaleDateString()} · {reviewEventCounts[profile.id] ?? 0} Review events</span>
         </button>
         {profile.id !== activeProfileId && <button aria-label={`Delete ${profile.name}`} onClick={() => onDelete(profile.id)} className="rounded border border-border px-3 text-small text-muted hover:border-danger hover:text-danger">Delete</button>}

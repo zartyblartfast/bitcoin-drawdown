@@ -11,7 +11,6 @@ import {
 import { getMeanReversionIndex, getPrice } from './services/bitcoin-card'
 import type { LiveMeanReversionIndex } from './services/bitcoin-card/types.js'
 import { NumField, DecimalField, TextField, IncomeShapeSelector, WithdrawalPolicySelector, Info, ProfileManager, fmt$ } from './ui'
-import { MonitoringStatus } from './ui/MonitoringStatus'
 import { PlanView } from './views/PlanView'
 import { SecularStressView } from './views/SecularStressView'
 import { IncomePriorityComparison } from './views/IncomePriorityComparison'
@@ -67,7 +66,6 @@ export default function App({ loadLiveData = true }: AppProps = {}) {
   const inflationPct = activeRevision.inflationPct
   const policy = activeRevision.policy
   const [configMessage, setConfigMessage] = useState<string | null>(null)
-  const [resetOpen, setResetOpen] = useState(false)
   const importFileRef = useRef<HTMLInputElement>(null)
   const [bmriData, setBmriData] = useState<LiveMeanReversionIndex | null>(null)
   const [spotPrice, setSpotPrice] = useState<number | null>(null)
@@ -226,18 +224,12 @@ export default function App({ loadLiveData = true }: AppProps = {}) {
       setConfigMessage(`Import failed: ${imported.errors.join('; ')}`)
       return
     }
-    setConfigMessage(`Imported complete profile from ${file.name}. Open it from the profile manager.`)
-  }
-
-  const handleReset = () => {
-    const fresh = createPlanBundle(DEFAULT_INPUT, DEFAULT_INFLATION_PCT, new Date().toISOString())
-    if (!createProfile(fresh) || !setActiveProfile(fresh.metadata.id)) {
-      setConfigMessage('Could not create a fresh browser-local profile.')
+    if (!setActiveProfile(imported.bundle.metadata.id)) {
+      setConfigMessage('Restore failed: could not open the restored plan.')
       return
     }
-    setPlanBundle(fresh)
-    setResetOpen(false)
-    setConfigMessage('Fresh profile created; your previous profile remains saved.')
+    setPlanBundle(imported.bundle)
+    setConfigMessage(`Restored ${file.name} as a separate plan and opened it. Your previous plan remains saved.`)
   }
 
   const profileLibrary = loadProfileLibrary()
@@ -328,7 +320,7 @@ export default function App({ loadLiveData = true }: AppProps = {}) {
                 Adjust scenario
               </button>
               <button aria-controls="plan-tools-panel" aria-expanded={planToolsOpen} onClick={() => setPlanToolsOpen(open => !open)} className="rounded-lg border border-border px-3 py-2 text-small font-semibold text-slate-100 hover:border-accent hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
-                Plan tools
+                Your plans
               </button>
             </div>
           </div>
@@ -350,10 +342,10 @@ export default function App({ loadLiveData = true }: AppProps = {}) {
           </div>
         </section>
 
-        {planToolsOpen && <section id="plan-tools-panel" aria-label="Plan tools" className="mb-8 rounded-2xl border border-border bg-card-soft/50 p-4 sm:p-6">
+        {planToolsOpen && <section id="plan-tools-panel" aria-label="Your plans" className="mb-8 rounded-2xl border border-border bg-card-soft/50 p-4 sm:p-6">
           <div className="mb-5">
-            <h2 className="text-h2 text-slate-100">Plan tools and monitoring</h2>
-            <p className="mt-1 text-small text-muted">Manage this browser-local plan or start monitoring only when it becomes real.</p>
+            <h2 className="text-h2 text-slate-100">Your plans</h2>
+            <p className="mt-1 text-small text-muted">Choose a saved plan, create a new one, or back up and restore a complete plan.</p>
           </div>
         <ProfileManager
           activeProfileId={profileLibrary?.activeProfileId ?? null}
@@ -366,37 +358,30 @@ export default function App({ loadLiveData = true }: AppProps = {}) {
           onExport={handleExport}
           onImport={() => importFileRef.current?.click()}
           onDelete={removeProfile}
-          resetOpen={resetOpen}
-          onResetRequest={() => setResetOpen(true)}
-          onResetAnyway={handleReset}
-          onCancelReset={() => setResetOpen(false)}
         />
-
-        <MonitoringStatus phase={monitoringPhase} initiationDate={input.initiationDate} onStart={startMonitoring} />
         </section>}
+
+        <input
+          ref={importFileRef}
+          type="file"
+          accept="application/json,.json"
+          className="hidden"
+          onChange={e => {
+            const file = e.target.files?.[0]
+            if (file) void handleImportFile(file)
+            e.target.value = ''
+          }}
+        />
+        {configMessage && <p role="status" className="mb-5 text-small text-accent-soft">{configMessage}</p>}
 
         {scenarioOpen && <section id="scenario-panel" aria-label="Live scenario controls" className="mb-8 rounded-2xl border border-border-strong bg-card p-5 shadow-lg shadow-black/10 sm:p-6">
           <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
             <div>
               <div className="flex items-center gap-2">
                 <h2 id="scenario-heading" ref={scenarioHeadingRef} tabIndex={-1} className="text-h2 text-slate-100">Scenario</h2>
-                <Info caption="Scenario tools">
-                  <p>Your scenario auto-saves in this browser.</p>
-                  <p>Export copies it to a JSON file for your other device; Import loads such a file. Reset returns every field to the app defaults.</p>
-                  <p className="flex gap-2 pt-1">
-                    <button onClick={handleExport}
-                      className="px-2 py-1 text-small rounded border border-border text-muted hover:text-slate-200 hover:border-accent transition-colors">
-                      Export
-                    </button>
-                    <button onClick={() => importFileRef.current?.click()}
-                      className="px-2 py-1 text-small rounded border border-border text-muted hover:text-slate-200 hover:border-accent transition-colors">
-                      Import
-                    </button>
-                    <button onClick={() => setResetOpen(true)}
-                      className="px-2 py-1 text-small rounded border border-border text-muted hover:text-slate-200 hover:border-danger transition-colors">
-                      Reset
-                    </button>
-                  </p>
+                <Info caption="Scenario controls">
+                  <p>Changes save automatically in the current browser-local plan.</p>
+                  <p>Use Your plans to download a backup, restore a backup, or make a separate plan.</p>
                 </Info>
               </div>
               <p className="mt-1 text-small text-muted">Changes update every plan view immediately.</p>
@@ -450,18 +435,6 @@ export default function App({ loadLiveData = true }: AppProps = {}) {
               />
             </section>
           </div>
-          <input
-            ref={importFileRef}
-            type="file"
-            accept="application/json,.json"
-            className="hidden"
-            onChange={e => {
-              const file = e.target.files?.[0]
-              if (file) void handleImportFile(file)
-              e.target.value = '' // allow re-importing the same file
-            }}
-          />
-          {configMessage && <span className="block text-small text-accent-soft mt-3">{configMessage}</span>}
           {timeline.preInitiationMonths > 0 && (
             <p className="text-body text-muted mt-3">
               {timeline.preInitiationMonths} months until drawdowns begin — you'll be {timeline.ageAtInitiation.toFixed(1)}, then {timeline.drawdownMonths} months to age {input.planningAge}. Your BTC balance stays in BTC until you choose to record a real change in Review.

@@ -6,7 +6,9 @@ All notable user-facing changes are recorded here.
 
 ### Added
 
-- Bitcoin-only, local-first drawdown planning with named browser-local profiles and complete JSON export/import.
+- Browser-local plan library with a simplified **Your plans** surface: select a saved plan directly, create a new plan, and keep duplicate/rename as secondary actions.
+- Non-destructive backup restore: restoring a JSON backup retains the current plan, creates a separate copy, and opens that restored copy immediately.
+- Complete JSON export/import for profile recovery or moving a plan across devices, including review history and audit entries.
 - Steady ARVA and BMRI-timed ARVA as explicit persisted choices, with side-by-side historical trade-off evidence.
 - Monitoring and Review lifecycle: factual BTC additions, withdrawals, reconciliations, frozen recommendation snapshots, and audit history.
 - Reproducible historical stress, source-migration, browser-lifecycle, and narrow-viewport QA coverage.

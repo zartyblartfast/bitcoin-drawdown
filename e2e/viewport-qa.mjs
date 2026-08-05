@@ -54,17 +54,23 @@ try {
   }))
   await page.screenshot({ path: path.join(outputDir, 'scenario-expanded.png'), fullPage: true })
 
-  await page.getByRole('button', { name: 'Plan tools', exact: true }).click()
+  await page.getByRole('button', { name: 'Your plans', exact: true }).click()
   await page.waitForTimeout(150)
   const planTools = await page.evaluate(() => ({
     fitsViewport: document.documentElement.scrollWidth <= window.innerWidth,
-    visible: [...document.querySelectorAll('h2, h3')].some(heading => heading.textContent?.trim() === 'Plan tools and monitoring'),
+    visible: [...document.querySelectorAll('h2, h3')].some(heading => heading.textContent?.trim() === 'Your plans'),
+  }))
+  await page.getByRole('button', { name: 'Backup / restore', exact: true }).click()
+  await page.waitForTimeout(150)
+  const backupRestore = await page.evaluate(() => ({
+    fitsViewport: document.documentElement.scrollWidth <= window.innerWidth,
+    visible: document.querySelector('#backup-restore-panel') !== null,
   }))
   await page.screenshot({ path: path.join(outputDir, 'plan-tools-expanded.png'), fullPage: true })
 
-  const report = { baseURL, viewport, errors, detailsInitiallyOpen: detailsInitiallyOpen !== null, scenario, planTools, evidence }
+  const report = { baseURL, viewport, errors, detailsInitiallyOpen: detailsInitiallyOpen !== null, scenario, planTools, backupRestore, evidence }
   await writeFile(path.join(outputDir, 'evidence.json'), `${JSON.stringify(report, null, 2)}\n`)
-  if (errors.length > 0 || evidence.some(item => !item.fitsViewport) || !scenario.fitsViewport || scenario.expanded !== 'scenario-panel' || scenario.focused !== 'scenario-heading' || !planTools.fitsViewport || !planTools.visible) process.exitCode = 1
+  if (errors.length > 0 || evidence.some(item => !item.fitsViewport) || !scenario.fitsViewport || scenario.expanded !== 'scenario-panel' || scenario.focused !== 'scenario-heading' || !planTools.fitsViewport || !planTools.visible || !backupRestore.fitsViewport || !backupRestore.visible) process.exitCode = 1
 } finally {
   await browser.close()
 }
