@@ -73,6 +73,21 @@ test('scenario number fields can be cleared and retyped without selecting the ex
   await expect(ageThen).toHaveValue('67')
 })
 
+test('scenario month fields can be cleared and retyped without selecting the existing value', async ({ page }) => {
+  await mockFreshLiveData(page)
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Adjust scenario' }).click()
+  for (const fieldName of ['Position as-of', 'Drawdown starts']) {
+    const field = page.getByLabel(fieldName)
+    await field.focus()
+    await page.keyboard.press('End')
+    for (let index = 0; index < 7; index += 1) await page.keyboard.press('Backspace')
+    await expect(field).toHaveValue('')
+    await field.pressSequentially('2027-03')
+    await expect(field).toHaveValue('2027-03')
+  }
+})
+
 test('saved plans can be renamed directly and show an update time', async ({ page }) => {
   await mockFreshLiveData(page)
   await page.goto('/')

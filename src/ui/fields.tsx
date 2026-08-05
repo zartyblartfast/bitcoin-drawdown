@@ -83,10 +83,23 @@ export function DecimalField({ label, value, onChange }: { label: string; value:
 }
 
 export function TextField({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
+  const [draft, setDraft] = useState(value)
+  useEffect(() => {
+    setDraft(value)
+  }, [value])
   return (
     <label className="flex flex-col gap-1.5 min-w-0">
       <span className="text-small font-medium text-slate-100">{label}</span>
-      <input type="text" value={value} onChange={e => onChange(e.target.value)}
+      <input
+        type="text"
+        value={draft}
+        onChange={e => {
+          setDraft(e.target.value)
+          onChange(e.target.value)
+        }}
+        onBlur={() => {
+          if (draft !== value) setDraft(value)
+        }}
         className={INPUT_CLASS} />
     </label>
   )
